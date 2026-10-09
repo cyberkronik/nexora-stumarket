@@ -106,6 +106,17 @@ export const mockProducts: Product[] = [
     images: [jerseyImage1, jerseyImage2, jerseyImage3],
     sellerId: '1', seller: mockUsers[0], createdAt: '2026-09-26', isSold: false,
   },
+  {
+    id: 'test-product-001', title: 'Test Item for COD', description: 'A test item for validating the Cash on Delivery flow. Do not purchase for real.',
+    price: 100, currency: 'ZAR', category: 'gadgets', condition: 'good',
+    images: ['https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=600'],
+    sellerId: '0e252190-9115-4a81-aede-d9575f086332', seller: {
+      id: '0e252190-9115-4a81-aede-d9575f086332',
+      name: 'Test Seller', email: 'seller.test@ufs4life.ac.za', avatar: '',
+      role: 'seller', university: 'University of the Free State', isVerified: true,
+      isTrustedSeller: false, totalSales: 0, rating: 5.0, reviewCount: 0, joinedAt: '2026-01-01',
+    }, createdAt: '2026-10-09', isSold: false,
+  },
 ];
 
 export const mockReviews: Review[] = [
