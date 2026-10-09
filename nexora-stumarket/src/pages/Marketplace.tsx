@@ -54,7 +54,6 @@ const Marketplace = () => {
     category: activeCategory === 'all' ? undefined : activeCategory,
   });
 
-  // Debounce search input (300ms)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
@@ -66,7 +65,6 @@ const Marketplace = () => {
     };
   }, [searchInput]);
 
-  // Sync category from URL
   useEffect(() => {
     const cat = searchParams.get('cat');
     if (cat && validCategories.includes(cat)) {
@@ -76,7 +74,6 @@ const Marketplace = () => {
     }
   }, [searchParams]);
 
-  // Fetch products once + realtime
   useEffect(() => {
     let cancelled = false;
 
@@ -145,6 +142,18 @@ const Marketplace = () => {
     }
   };
 
+  // -----------------------------------------------------------------
+  // NEW: category counts from real data
+  // -----------------------------------------------------------------
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of products) {
+      if (p.isSold) continue;
+      counts[p.category] = (counts[p.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [products]);
+
   const toggleCondition = (id: string) => {
     setActiveConditions(prev =>
       prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]
@@ -166,33 +175,26 @@ const Marketplace = () => {
     sortBy !== 'newest' ||
     searchInput !== '';
 
-  // Filter + sort
   const filtered = useMemo(() => {
     const min = priceMin ? Number(priceMin) : null;
     const max = priceMax ? Number(priceMax) : null;
 
     const result = products.filter(p => {
-      // Fuzzy search across title + description
       const searchHaystack = `${p.title} ${p.description}`;
       if (debouncedSearch && !fuzzyMatch(searchHaystack, debouncedSearch)) return false;
 
-      // Category
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
 
-      // Condition
       if (activeConditions.length > 0 && !activeConditions.includes(p.condition)) return false;
 
-      // Price range
       if (min !== null && p.price < min) return false;
       if (max !== null && p.price > max) return false;
 
-      // Sold items always hidden
       if (p.isSold) return false;
 
       return true;
     });
 
-    // Sort
     if (sortBy === 'price-asc') result.sort((a, b) => a.price - b.price);
     else if (sortBy === 'price-desc') result.sort((a, b) => b.price - a.price);
     else result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -211,7 +213,6 @@ const Marketplace = () => {
       <div className="container mx-auto px-4 py-8">
         <h1 className="font-heading text-3xl font-bold mb-6">Marketplace</h1>
 
-        {/* Search bar + category picker */}
         <div className="flex flex-col gap-4 mb-4 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -249,14 +250,17 @@ const Marketplace = () => {
                 <span className="h-2 w-2 rounded-full bg-primary" />
               )}
             </button>
-            <CategoryPicker active={activeCategory} onChange={handleCategoryChange} />
+            <CategoryPicker
+              active={activeCategory}
+              onChange={handleCategoryChange}
+              counts={categoryCounts}
+              totalCount={products.filter(p => !p.isSold).length}
+            />
           </div>
         </div>
 
-        {/* Filter panel */}
         {showFilters && (
           <div className="rounded-2xl border border-border bg-card p-5 mb-6 space-y-5">
-            {/* Condition */}
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
                 Condition
@@ -278,7 +282,6 @@ const Marketplace = () => {
               </div>
             </div>
 
-            {/* Price range */}
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
                 Price range (ZAR)
@@ -304,7 +307,6 @@ const Marketplace = () => {
               </div>
             </div>
 
-            {/* Sort */}
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
                 Sort by
@@ -326,7 +328,6 @@ const Marketplace = () => {
               </div>
             </div>
 
-            {/* Clear */}
             {hasActiveFilters && (
               <div className="pt-2 border-t border-border">
                 <Button variant="outline" size="sm" onClick={clearFilters} className="gap-2">
@@ -338,7 +339,6 @@ const Marketplace = () => {
           </div>
         )}
 
-        {/* Results count */}
         {!loading && (
           <p className="text-sm text-muted-foreground mb-4">
             {filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}
@@ -346,7 +346,6 @@ const Marketplace = () => {
           </p>
         )}
 
-        {/* Grid */}
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
