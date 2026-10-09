@@ -1,0 +1,248 @@
+/* Fonts loaded via @fontsource in main.tsx */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* 2018 Material / Flat — Corporate Blue */
+    --font-heading: 'Sora', ui-sans-serif, system-ui, sans-serif;
+    --font-body: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+
+    --background: 0 0% 100%;
+    --foreground: 210 10% 23%;         /* #343a40 */
+
+    --card: 0 0% 100%;
+    --card-foreground: 210 10% 23%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 210 10% 23%;
+
+    --primary: 211 100% 50%;           /* #007bff */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 17% 98%;          /* #f8f9fa */
+    --secondary-foreground: 210 10% 23%;
+
+    --muted: 210 17% 95%;
+    --muted-foreground: 210 9% 45%;    /* #6c757d */
+
+    --accent: 211 100% 50%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 354 70% 54%;        /* #dc3545 */
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 134 61% 41%;            /* #28a745 */
+    --success-foreground: 0 0% 100%;
+
+    --verified: 211 100% 50%;
+    --verified-foreground: 0 0% 100%;
+
+    --warm: 45 100% 51%;               /* #ffc107 */
+    --warm-foreground: 210 10% 23%;
+
+    --border: 210 14% 89%;             /* #dee2e6 */
+    --input: 210 14% 89%;
+    --ring: 211 100% 50%;
+
+    --radius: 0.25rem;                 /* flatter, 2018-y */
+
+    --sidebar-background: 210 17% 98%;
+    --sidebar-foreground: 210 10% 23%;
+    --sidebar-primary: 211 100% 50%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 17% 95%;
+    --sidebar-accent-foreground: 210 10% 23%;
+    --sidebar-border: 210 14% 89%;
+    --sidebar-ring: 211 100% 50%;
+    --chart-1: 211 100% 50%;
+    --chart-2: 134 61% 41%;
+    --chart-3: 45 100% 51%;
+    --chart-4: 354 70% 54%;
+    --chart-5: 210 9% 45%;
+    --sidebar: 210 17% 98%;
+    --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+    --font-serif: ui-serif, Georgia, serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Material elevations */
+    --shadow-2xs: 0 1px 1px 0 hsl(210 10% 10% / 0.06);
+    --shadow-xs: 0 1px 2px 0 hsl(210 10% 10% / 0.08);
+    --shadow-sm: 0 1px 3px 0 hsl(210 10% 10% / 0.10), 0 1px 2px -1px hsl(210 10% 10% / 0.06);
+    --shadow: 0 2px 4px 0 hsl(210 10% 10% / 0.10), 0 1px 2px -1px hsl(210 10% 10% / 0.06);
+    --shadow-md: 0 4px 6px -1px hsl(210 10% 10% / 0.10), 0 2px 4px -2px hsl(210 10% 10% / 0.06);
+    --shadow-lg: 0 10px 15px -3px hsl(210 10% 10% / 0.10), 0 4px 6px -4px hsl(210 10% 10% / 0.05);
+    --shadow-xl: 0 20px 25px -5px hsl(210 10% 10% / 0.10), 0 8px 10px -6px hsl(210 10% 10% / 0.04);
+    --shadow-2xl: 0 25px 50px -12px hsl(210 10% 10% / 0.25);
+    --tracking-normal: 0em;
+    --spacing: 0.25rem;
+  }
+
+
+  .dark {
+    --background: 210 11% 12%;         /* #1c1f22 */
+    --foreground: 210 17% 95%;
+
+    --card: 210 10% 16%;
+    --card-foreground: 210 17% 95%;
+
+    --popover: 210 10% 16%;
+    --popover-foreground: 210 17% 95%;
+
+    --primary: 211 100% 60%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 10% 20%;
+    --secondary-foreground: 210 17% 95%;
+
+    --muted: 210 10% 22%;
+    --muted-foreground: 210 12% 68%;
+
+    --accent: 211 100% 60%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 354 70% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 134 55% 48%;
+    --success-foreground: 0 0% 100%;
+
+    --verified: 211 100% 60%;
+    --verified-foreground: 0 0% 100%;
+
+    --warm: 45 100% 55%;
+    --warm-foreground: 210 10% 12%;
+
+    --border: 210 10% 24%;
+    --input: 210 10% 24%;
+    --ring: 211 100% 60%;
+
+    --sidebar-background: 210 11% 10%;
+    --sidebar-foreground: 210 17% 95%;
+    --sidebar-primary: 211 100% 60%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 10% 20%;
+    --sidebar-accent-foreground: 210 17% 95%;
+    --sidebar-border: 210 10% 24%;
+    --sidebar-ring: 211 100% 60%;
+    --chart-1: 211 100% 60%;
+    --chart-2: 134 55% 48%;
+    --chart-3: 45 100% 55%;
+    --chart-4: 354 70% 58%;
+    --chart-5: 210 12% 68%;
+    --sidebar: 210 10% 16%;
+    --shadow-2xs: 0 1px 1px 0 hsl(0 0% 0% / 0.3);
+    --shadow-xs: 0 1px 2px 0 hsl(0 0% 0% / 0.35);
+    --shadow-sm: 0 1px 3px 0 hsl(0 0% 0% / 0.4), 0 1px 2px -1px hsl(0 0% 0% / 0.3);
+    --shadow: 0 2px 4px 0 hsl(0 0% 0% / 0.4), 0 1px 2px -1px hsl(0 0% 0% / 0.3);
+    --shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.45), 0 2px 4px -2px hsl(0 0% 0% / 0.3);
+    --shadow-lg: 0 10px 15px -3px hsl(0 0% 0% / 0.5), 0 4px 6px -4px hsl(0 0% 0% / 0.3);
+    --shadow-xl: 0 20px 25px -5px hsl(0 0% 0% / 0.55), 0 8px 10px -6px hsl(0 0% 0% / 0.3);
+    --shadow-2xl: 0 25px 50px -12px hsl(0 0% 0% / 0.7);
+  }
+}
+
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-body);
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+  }
+}
+
+@layer utilities {
+  /* 2018 Material / Flat — no gradients, use solid brand blue */
+  .gradient-primary {
+    background: hsl(var(--primary));
+  }
+  .gradient-accent {
+    background: hsl(var(--primary));
+  }
+  .gradient-hero {
+    background: linear-gradient(180deg, hsl(211 100% 42%) 0%, hsl(211 100% 50%) 100%);
+  }
+  .gradient-warm {
+    background: hsl(var(--warm));
+  }
+  .gradient-cool {
+    background: hsl(var(--primary));
+  }
+  .gradient-sunset {
+    background: hsl(var(--primary));
+  }
+  .gradient-dark {
+    background: hsl(210 10% 20%);
+  }
+  .gradient-mesh {
+    background: hsl(var(--secondary));
+  }
+  .text-gradient {
+    color: hsl(var(--primary));
+    -webkit-text-fill-color: currentColor;
+  }
+  .text-gradient-warm {
+    color: hsl(var(--warm));
+    -webkit-text-fill-color: currentColor;
+  }
+  /* Material elevations */
+  .shadow-card {
+    box-shadow: 0 1px 3px 0 hsl(210 10% 10% / 0.12), 0 1px 2px 0 hsl(210 10% 10% / 0.08);
+  }
+  .shadow-card-hover {
+    box-shadow: 0 8px 16px -4px hsl(210 10% 10% / 0.14), 0 4px 6px -2px hsl(210 10% 10% / 0.08);
+  }
+  .shadow-glow-primary {
+    box-shadow: 0 2px 4px 0 hsl(211 100% 40% / 0.24), 0 1px 2px 0 hsl(210 10% 10% / 0.10);
+  }
+  .shadow-glow-accent {
+    box-shadow: 0 2px 4px 0 hsl(211 100% 40% / 0.24), 0 1px 2px 0 hsl(210 10% 10% / 0.10);
+  }
+  .pattern-dots {
+    background-image: radial-gradient(hsl(210 10% 10% / 0.06) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .pattern-grid {
+    background-image:
+      linear-gradient(hsl(210 10% 10% / 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(210 10% 10% / 0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+}
+
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px -5px hsl(217 91% 50% / 0.2); }
+  50% { box-shadow: 0 0 35px -5px hsl(217 91% 50% / 0.4); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+.animate-shimmer {
+  background: linear-gradient(90deg, transparent 0%, hsl(0 0% 100% / 0.1) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+}

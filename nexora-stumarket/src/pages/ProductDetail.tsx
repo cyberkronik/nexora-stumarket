@@ -1,0 +1,201 @@
+import { useState, useEffect, useMemo } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Star, MessageCircle, CreditCard, ChevronLeft, ChevronRight, Zap, ShieldCheck } from 'lucide-react';
+import { motion } from 'framer-motion';
+import Navbar from '@/components/layout/Navbar';
+import Footer from '@/components/layout/Footer';
+import SEO from '@/components/seo/SEO';
+import SellerBadge from '@/components/shared/SellerBadge';
+import StarRating from '@/components/shared/StarRating';
+import OrderConfirmationModal from '@/components/orders/OrderConfirmationModal';
+import { mockProducts, mockReviews } from '@/data/mockData';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/hooks/use-toast';
+import { useBehaviorNotifications } from '@/hooks/useBehaviorNotifications';
+
+const ProductDetail = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const product = mockProducts.find(p => p.id === id);
+  const [imgIndex, setImgIndex] = useState(0);
+  const [isOrdering] = useState(false);
+  const { user } = useAuth();
+  const { toast } = useToast();
+  useBehaviorNotifications({ page: 'product-detail', productTitle: product?.title });
+
+  // Simulated "students viewing" count — seeded by product id for consistency
+  const baseViewers = useMemo(() => {
+    const seed = parseInt(product?.id || '0', 10);
+    return Math.max(2, (seed * 7 + 3) % 12);
+  }, [product?.id]);
+  const [viewers, setViewers] = useState(baseViewers);
+
+  useEffect(() => {
+    setViewers(baseViewers);
+    const interval = setInterval(() => {
+      setViewers(v => Math.max(2, v + (Math.random() > 0.5 ? 1 : -1)));
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [baseViewers]);
+
+  if (!product) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="container mx-auto px-4 py-20 text-center">
+          <p className="text-muted-foreground">Product not found</p>
+          <Link to="/marketplace" className="mt-4 inline-block text-primary hover:underline">Back to marketplace</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const reviews = mockReviews.filter(r => r.sellerId === product.sellerId);
+
+  const handleBuyNow = () => {
+    if (!user) {
+      toast({ title: 'Please sign in', description: 'You need to be logged in to place an order.', variant: 'destructive' });
+      navigate('/login');
+      return;
+    }
+    navigate(`/checkout?productId=${product.id}`);
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <SEO
+        title={`${product.title} — R${product.price.toLocaleString()} on Nexora Market`}
+        description={`${product.title} (${product.condition}) sold by ${product.seller.name} at ${product.seller.university}. ${product.description.slice(0, 100)}`}
+        path={`/product/${product.id}`}
+        image={product.images[0]}
+        type="product"
+      />
+      <Navbar />
+      <div className="container mx-auto px-4 py-6">
+        <Link to="/marketplace" className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors">
+          <ArrowLeft className="h-4 w-4" /> Back to marketplace
+        </Link>
+
+        <div className="grid gap-6 md:grid-cols-2 md:gap-8">
+          {/* Gallery */}
+          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="relative">
+            <div className="aspect-square max-h-[50vh] md:max-h-none overflow-hidden rounded-2xl bg-muted flex items-center justify-center">
+              <img src={product.images[imgIndex]} alt={product.title} className="max-h-full max-w-full object-contain" />
+            </div>
+            {product.images.length > 1 && (
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-between px-3">
+                <button aria-label="Previous image" onClick={() => setImgIndex(i => (i - 1 + product.images.length) % product.images.length)} className="rounded-full bg-card/80 p-2 shadow-card backdrop-blur-sm">
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button aria-label="Next image" onClick={() => setImgIndex(i => (i + 1) % product.images.length)} className="rounded-full bg-card/80 p-2 shadow-card backdrop-blur-sm">
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+            <div className="mt-3 flex gap-2">
+              {product.images.map((img, i) => (
+                <button
+                  key={i}
+                  onClick={() => setImgIndex(i)}
+                  aria-label={`View image ${i + 1}`}
+                  className={`h-16 w-16 overflow-hidden rounded-lg border-2 transition-colors ${i === imgIndex ? 'border-primary' : 'border-border'}`}
+                >
+                  <img src={img} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </motion.div>
+
+          {/* Info */}
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="flex flex-col">
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{product.category} · {product.condition}</span>
+            <h1 className="font-heading text-xl font-bold mb-2 sm:text-2xl lg:text-3xl">{product.title}</h1>
+
+            {/* Urgency: students viewing */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 mb-3"
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0 text-destructive animate-pulse" />
+              <span className="text-xs font-semibold text-destructive sm:text-sm">
+                 {viewers} students viewing this now
+              </span>
+            </motion.div>
+
+            <p className="font-heading text-2xl font-bold text-primary mb-3 sm:text-3xl">R{product.price.toLocaleString()}</p>
+
+            {/* Escrow badge */}
+            <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 mb-4">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="text-[11px] font-medium text-primary sm:text-xs">Escrow Protected — funds held until you confirm delivery</span>
+            </div>
+
+            <p className="text-muted-foreground text-sm leading-relaxed mb-6">{product.description}</p>
+
+            <div className="flex gap-2 mb-6 sm:gap-3 sm:mb-8">
+              <button
+                disabled={isOrdering}
+                onClick={handleBuyNow}
+                className="flex-1 gradient-accent flex items-center justify-center gap-2 rounded-xl py-3 font-heading font-semibold text-sm text-accent-foreground transition-all hover:opacity-90 disabled:opacity-50 sm:py-3.5"
+              >
+                <CreditCard className="h-4 w-4" /> {isOrdering ? 'Processing...' : 'Buy Now'}
+              </button>
+              <Link
+                to={`/messages?sellerId=${product.sellerId}&sellerName=${encodeURIComponent(product.seller.name)}&productId=${product.id}&productTitle=${encodeURIComponent(product.title)}`}
+                className="flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-3 font-heading font-semibold text-sm transition-colors hover:bg-secondary sm:px-5 sm:py-3.5"
+              >
+                <MessageCircle className="h-4 w-4" /> Chat
+              </Link>
+            </div>
+
+            {/* Seller Card */}
+            <div className="rounded-xl border border-border bg-card p-5">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="h-12 w-12 rounded-full gradient-primary flex items-center justify-center text-lg text-primary-foreground font-bold">
+                  {product.seller.name[0]}
+                </div>
+                <div className="flex-1">
+                  <Link to={`/seller/${product.seller.id}`} className="font-heading font-semibold hover:underline">{product.seller.name}</Link>
+                  <p className="text-xs text-muted-foreground">{product.seller.university}</p>
+                </div>
+              </div>
+              <SellerBadge isVerified={product.seller.isVerified} isTrusted={product.seller.isTrustedSeller} />
+              <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1">
+                  <Star className="h-3.5 w-3.5 fill-accent text-accent" />
+                  <span className="font-medium text-foreground">{product.seller.rating}</span>
+                  ({product.seller.reviewCount} reviews)
+                </div>
+                <span>·</span>
+                <span>{product.seller.totalSales} sales</span>
+              </div>
+            </div>
+
+            {/* Reviews */}
+            {reviews.length > 0 && (
+              <div className="mt-8">
+                <h2 className="font-heading font-semibold mb-4">Seller Reviews</h2>
+                <div className="flex flex-col gap-4">
+                  {reviews.map(r => (
+                    <div key={r.id} className="rounded-lg border border-border p-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        <StarRating rating={r.rating} size={14} />
+                        <span className="text-xs text-muted-foreground">{r.buyerName}</span>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{r.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </motion.div>
+        </div>
+      </div>
+      <Footer />
+    </div>
+  );
+};
+
+export default ProductDetail;

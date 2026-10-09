@@ -1,0 +1,142 @@
+import Navbar from '@/components/layout/Navbar';
+import Footer from '@/components/layout/Footer';
+import SEO from '@/components/seo/SEO';
+import { FileText, ShoppingBag, Users, AlertTriangle, Scale, Ban, CreditCard, MessageSquare } from 'lucide-react';
+import { motion } from 'framer-motion';
+
+const sections = [
+  {
+    icon: <FileText className="h-5 w-5 text-primary" />,
+    title: 'Acceptance of Terms',
+    content: [
+      'By creating an account or using Nexora Market, you agree to be bound by these Terms of Service.',
+      'If you do not agree to these terms, you may not access or use the platform.',
+      'We reserve the right to update these terms at any time. Continued use after changes constitutes acceptance.',
+      'You must be at least 18 years old or have parental consent to use Nexora Market.',
+    ],
+  },
+  {
+    icon: <Users className="h-5 w-5 text-primary" />,
+    title: 'User Accounts',
+    content: [
+      'You are responsible for maintaining the confidentiality of your account credentials.',
+      'Each person may only maintain one active account on Nexora Market.',
+      'You must provide accurate and truthful information when creating your account.',
+      'You are responsible for all activity that occurs under your account.',
+      'Nexora Market reserves the right to suspend or terminate accounts that violate these terms.',
+    ],
+  },
+  {
+    icon: <ShoppingBag className="h-5 w-5 text-primary" />,
+    title: 'Marketplace Conduct',
+    content: [
+      'Listings must accurately describe the item being sold, including condition, price, and any defects.',
+      'Prohibited items include counterfeit goods, stolen property, weapons, drugs, and any items violating South African law.',
+      'Sellers must honour confirmed orders and complete transactions in good faith.',
+      'Buyers must make payment as agreed and collect items within the arranged timeframe.',
+      'Price manipulation, fake reviews, and misleading listings are strictly prohibited.',
+    ],
+  },
+  {
+    icon: <CreditCard className="h-5 w-5 text-primary" />,
+    title: 'Transactions & Payments',
+    content: [
+      'All transactions on Nexora Market are between buyers and sellers. Nexora facilitates but is not a party to sales.',
+      'Prices are set by sellers and displayed in South African Rand (ZAR) unless otherwise stated.',
+      'Nexora Market may charge service fees on transactions, which will be clearly disclosed before checkout.',
+      'Refunds and disputes are handled through our resolution centre. Both parties must cooperate in good faith.',
+      'Escrow services, where available, protect both buyers and sellers until delivery is confirmed.',
+    ],
+  },
+  {
+    icon: <MessageSquare className="h-5 w-5 text-primary" />,
+    title: 'Communication Guidelines',
+    content: [
+      'All communication between users should be respectful and relevant to marketplace transactions.',
+      'Harassment, hate speech, threats, and spam are strictly prohibited.',
+      'Do not share personal contact information in public listings — use the in-app messaging system.',
+      'Nexora Market may monitor communications to ensure platform safety and policy compliance.',
+    ],
+  },
+  {
+    icon: <AlertTriangle className="h-5 w-5 text-primary" />,
+    title: 'Limitation of Liability',
+    content: [
+      'Nexora Market is provided "as is" without warranties of any kind, express or implied.',
+      'We are not responsible for the quality, safety, or legality of items listed by users.',
+      'Nexora Market is not liable for any damages arising from transactions between users.',
+      'We do not guarantee uninterrupted access to the platform and are not liable for downtime.',
+      'Users are responsible for verifying items before completing in-person exchanges.',
+    ],
+  },
+  {
+    icon: <Ban className="h-5 w-5 text-primary" />,
+    title: 'Prohibited Activities',
+    content: [
+      'Creating fake accounts, impersonating others, or misrepresenting your identity.',
+      'Using bots, scrapers, or automated tools to access or collect data from the platform.',
+      'Circumventing platform fees by arranging off-platform payments after initial contact.',
+      'Posting spam, unsolicited advertisements, or irrelevant content.',
+      'Attempting to exploit vulnerabilities or compromise platform security.',
+    ],
+  },
+  {
+    icon: <Scale className="h-5 w-5 text-primary" />,
+    title: 'Governing Law & Disputes',
+    content: [
+      'These terms are governed by the laws of the Republic of South Africa.',
+      'Any disputes shall first be addressed through our internal resolution process.',
+      'If unresolved, disputes may be referred to mediation or arbitration in accordance with South African law.',
+      'The Consumer Protection Act (CPA) applies where relevant to transactions on this platform.',
+      'These terms were last updated on 8 March 2026.',
+    ],
+  },
+];
+
+const TermsOfService = () => (
+  <div className="min-h-screen bg-background">
+    <SEO title="Terms of Service — Nexora Market" description="Read the Terms of Service governing your use of Nexora Market, the student marketplace at the University of the Free State." path="/terms" />
+    <Navbar />
+    <main className="container mx-auto px-4 py-10 max-w-3xl">
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+        <div className="mb-8">
+          <div className="flex items-center gap-3 mb-3">
+            <Scale className="h-7 w-7 text-primary" />
+            <h1 className="font-heading text-3xl font-extrabold text-foreground">Terms of Service</h1>
+          </div>
+          <p className="text-muted-foreground leading-relaxed">
+            These terms govern your use of Nexora Market. Please read them carefully before using the platform.
+          </p>
+        </div>
+
+        <div className="space-y-6">
+          {sections.map((section, i) => (
+            <motion.section
+              key={section.title}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: i * 0.05 }}
+              className="rounded-2xl border border-border bg-card p-6"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                {section.icon}
+                <h2 className="font-heading text-lg font-bold text-foreground">{section.title}</h2>
+              </div>
+              <ul className="space-y-2.5">
+                {section.content.map((item, j) => (
+                  <li key={j} className="flex items-start gap-2.5 text-sm text-muted-foreground leading-relaxed">
+                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary/60 shrink-0" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </motion.section>
+          ))}
+        </div>
+      </motion.div>
+    </main>
+    <Footer />
+  </div>
+);
+
+export default TermsOfService;

@@ -1,0 +1,282 @@
+import { useState, useMemo, useEffect } from 'react';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { ArrowLeft, ShieldCheck, CreditCard, Package, User, MapPin, AlertTriangle } from 'lucide-react';
+import { motion } from 'framer-motion';
+import Navbar from '@/components/layout/Navbar';
+import Footer from '@/components/layout/Footer';
+import OrderConfirmationModal from '@/components/orders/OrderConfirmationModal';
+import { mockProducts } from '@/data/mockData';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/hooks/use-toast';
+import { Button } from '@/components/ui/button';
+
+const Checkout = () => {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { user, profile } = useAuth();
+  const { toast } = useToast();
+
+  const productId = searchParams.get('productId');
+  const product = mockProducts.find(p => p.id === productId);
+
+  const [isOrdering, setIsOrdering] = useState(false);
+  const [showOrderModal, setShowOrderModal] = useState(false);
+  const [orderId, setOrderId] = useState('');
+  const [orderCode, setOrderCode] = useState('');
+  const [agreed, setAgreed] = useState(false);
+
+  // When user returns from Paystack with ?paid=1, show the confirmation modal.
+  // The webhook is what actually marks the order paid server-side.
+  useEffect(() => {
+    if (searchParams.get('paid') === '1') {
+      const stored = sessionStorage.getItem('pendingOrder');
+      if (stored) {
+        try {
+          const { orderId: oid, orderCode: oc } = JSON.parse(stored);
+          setOrderId(oid);
+          setOrderCode(oc);
+          setShowOrderModal(true);
+          sessionStorage.removeItem('pendingOrder');
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [searchParams]);
+
+  const buyerName = useMemo(() => {
+    return profile?.full_name || user?.user_metadata?.full_name || user?.email || 'Anonymous';
+  }, [profile, user]);
+
+
+  if (!product) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="container mx-auto px-4 py-20 text-center">
+          <p className="text-muted-foreground">Product not found.</p>
+          <Link to="/marketplace" className="mt-4 inline-block text-primary hover:underline">Back to marketplace</Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    navigate('/login');
+    return null;
+  }
+
+  const handleConfirmOrder = async () => {
+    if (!agreed) {
+      toast({ title: 'Please confirm', description: 'You must agree to proceed with this purchase.', variant: 'destructive' });
+      return;
+    }
+
+    setIsOrdering(true);
+    try {
+      const callbackUrl = `${window.location.origin}/checkout?productId=${product.id}&paid=1`;
+      const { data, error } = await supabase.functions.invoke('paystack-init', {
+        body: { productId: product.id, callbackUrl },
+      });
+      if (error) throw error;
+      if (!data?.authorization_url) throw new Error('No authorization URL returned');
+
+      // Persist the order info so we can show the confirmation modal on return
+      sessionStorage.setItem(
+        'pendingOrder',
+        JSON.stringify({ orderId: data.order_id, orderCode: data.order_code }),
+      );
+
+      // Redirect to Paystack hosted checkout
+      window.location.href = data.authorization_url;
+    } catch (err: any) {
+      console.error('Payment init error:', err);
+      let reason = '';
+      try {
+        const body = await err?.context?.json?.();
+        if (body?.error) reason = String(body.error);
+      } catch {
+        /* ignore */
+      }
+      const friendly = /no longer available/i.test(reason)
+        ? 'This item has already been sold.'
+        : /not found/i.test(reason)
+          ? 'This item is no longer listed.'
+          : /unauthorized|authentication/i.test(reason)
+            ? 'Please sign in again to continue.'
+            : 'Could not start the payment. Please try again.';
+      toast({
+        title: 'Payment failed',
+        description: friendly,
+        variant: 'destructive',
+      });
+      setIsOrdering(false);
+    }
+  };
+
+  const serviceFee = Math.round(product.price * 0.05);
+  const total = product.price + serviceFee;
+
+  return (
+    <div className="min-h-screen bg-background">
+      <Navbar />
+      <div className="container mx-auto max-w-3xl px-4 py-6">
+        <button onClick={() => navigate(-1)} className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors">
+          <ArrowLeft className="h-4 w-4" /> Back
+        </button>
+
+        <motion.h1
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="font-heading text-2xl font-bold mb-6 md:text-3xl"
+        >
+          Checkout
+        </motion.h1>
+
+        <div className="grid gap-6 md:grid-cols-5">
+          {/* Order Summary — left/top */}
+          <motion.div
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="md:col-span-3 space-y-4"
+          >
+            {/* Product card */}
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-4 flex items-center gap-2">
+                <Package className="h-4 w-4" /> Order Summary
+              </h2>
+              <div className="flex gap-4">
+                <img
+                  src={product.images[0]}
+                  alt={product.title}
+                  className="h-24 w-24 rounded-xl object-cover border border-border"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="font-heading font-semibold text-sm truncate">{product.title}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{product.condition} · {product.category}</p>
+                  <p className="text-xs text-muted-foreground mt-1">Seller: {product.seller.name}</p>
+                  <p className="font-heading font-bold text-primary mt-2">R{product.price.toLocaleString()}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Buyer info */}
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
+                <User className="h-4 w-4" /> Buyer Details
+              </h2>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Name</span>
+                  <span className="font-medium">{buyerName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Email</span>
+                  <span className="font-medium">{user.email}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Meetup notice */}
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
+                <MapPin className="h-4 w-4" /> Meetup & Delivery
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                After placing the order, coordinate with the seller via chat to arrange a safe campus meetup for the exchange.
+              </p>
+            </div>
+          </motion.div>
+
+          {/* Payment summary — right/bottom */}
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="md:col-span-2"
+          >
+            <div className="rounded-2xl border border-border bg-card p-5 sticky top-24 space-y-4">
+              <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-2">
+                Payment Summary
+              </h2>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Item price</span>
+                  <span>R{product.price.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Service fee (5%)</span>
+                  <span>R{serviceFee.toLocaleString()}</span>
+                </div>
+                <hr className="border-border" />
+                <div className="flex justify-between font-heading font-bold text-lg">
+                  <span>Total</span>
+                  <span className="text-primary">R{total.toLocaleString()}</span>
+                </div>
+              </div>
+
+              {/* Escrow badge */}
+              <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                <span className="text-[11px] font-medium text-primary">Escrow Protected — funds held securely until you confirm delivery</span>
+              </div>
+
+              {/* Confirmation checkbox */}
+              <label className="flex items-start gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={e => setAgreed(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-border accent-primary"
+                />
+                <span className="text-xs text-muted-foreground leading-relaxed">
+                  I confirm that I want to purchase this item and agree to the{' '}
+                  <Link to="/terms" className="text-primary hover:underline">Terms of Service</Link>
+                  {' '}and{' '}
+                  <Link to="/privacy" className="text-primary hover:underline">Privacy Policy</Link>.
+                </span>
+              </label>
+
+              {!agreed && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                  Please check the box above to continue
+                </div>
+              )}
+
+              <Button
+                onClick={handleConfirmOrder}
+                disabled={isOrdering || !agreed}
+                className="w-full gradient-accent rounded-xl py-3 font-heading font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50 gap-2"
+                size="lg"
+              >
+                <CreditCard className="h-4 w-4" />
+                {isOrdering ? 'Processing...' : 'Confirm & Pay'}
+              </Button>
+
+              <p className="text-[10px] text-center text-muted-foreground">
+                You can cancel before the seller confirms the order.
+              </p>
+            </div>
+          </motion.div>
+        </div>
+      </div>
+      <Footer />
+
+      {product && (
+        <OrderConfirmationModal
+          open={showOrderModal}
+          onOpenChange={(open) => {
+            setShowOrderModal(open);
+            if (!open) navigate('/orders');
+          }}
+          product={product}
+          orderId={orderId}
+          orderCode={orderCode}
+        />
+      )}
+    </div>
+  );
+};
+
+export default Checkout;
