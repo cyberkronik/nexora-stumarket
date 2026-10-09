@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { CheckCircle, XCircle, ScanLine, Camera, Loader2 } from 'lucide-react';
+import { CheckCircle, XCircle, ScanLine, Camera, Loader2, Banknote } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
@@ -23,6 +23,7 @@ interface OrderData {
   status: string;
   buyer_name: string;
   verified_at: string | null;
+  payment_method?: string;
 }
 
 const ScanOrder = () => {
@@ -116,7 +117,14 @@ const ScanOrder = () => {
       const confirmed = (Array.isArray(data) ? data[0] : data) as OrderData;
       setOrder(confirmed);
       setState('success');
-      toast({ title: 'Order verified', description: `#${confirmed.order_code.toUpperCase()} confirmed.` });
+
+      const isCod = confirmed.payment_method === 'cod';
+      toast({
+        title: isCod ? 'Cash received' : 'Order verified',
+        description: isCod
+          ? `#${confirmed.order_code.toUpperCase()} confirmed — cash handed over.`
+          : `#${confirmed.order_code.toUpperCase()} confirmed.`,
+      });
     } catch (err: any) {
       setState('error');
       console.error('Scan verify error:', err);
@@ -149,6 +157,8 @@ const ScanOrder = () => {
     setErrorMsg('');
     setManualCode('');
   };
+
+  const isCod = order?.payment_method === 'cod';
 
   return (
     <div className="min-h-screen bg-background">
@@ -216,9 +226,20 @@ const ScanOrder = () => {
           <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center gap-4">
             <div className="rounded-2xl border border-border bg-card p-6 w-full">
               <div className="flex items-center justify-center mb-4">
-                <CheckCircle className="h-16 w-16 text-green-500" />
+                {isCod ? (
+                  <Banknote className="h-16 w-16 text-green-500" />
+                ) : (
+                  <CheckCircle className="h-16 w-16 text-green-500" />
+                )}
               </div>
-              <h2 className="font-heading font-bold text-xl text-center mb-4">Order Verified!</h2>
+              <h2 className="font-heading font-bold text-xl text-center mb-2">
+                {isCod ? 'Cash Payment Received' : 'Order Verified!'}
+              </h2>
+              {isCod && (
+                <p className="text-sm text-center text-muted-foreground mb-4">
+                  The buyer has paid in cash. Order marked complete.
+                </p>
+              )}
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Order Code</span>
@@ -239,7 +260,7 @@ const ScanOrder = () => {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Status</span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-500">
-                    Confirmed
+                    {isCod ? 'Cash Received' : 'Confirmed'}
                   </span>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, CreditCard, Package, User, MapPin, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, CreditCard, Package, User, MapPin, AlertTriangle, Banknote } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
@@ -10,6 +10,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
+
+type PaymentMethod = 'paystack' | 'cod';
 
 const Checkout = () => {
   const [searchParams] = useSearchParams();
@@ -25,9 +27,9 @@ const Checkout = () => {
   const [orderId, setOrderId] = useState('');
   const [orderCode, setOrderCode] = useState('');
   const [agreed, setAgreed] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paystack');
 
   // When user returns from Paystack with ?paid=1, show the confirmation modal.
-  // The webhook is what actually marks the order paid server-side.
   useEffect(() => {
     if (searchParams.get('paid') === '1') {
       const stored = sessionStorage.getItem('pendingOrder');
@@ -38,9 +40,7 @@ const Checkout = () => {
           setOrderCode(oc);
           setShowOrderModal(true);
           sessionStorage.removeItem('pendingOrder');
-        } catch {
-          // ignore
-        }
+        } catch { /* ignore */ }
       }
     }
   }, [searchParams]);
@@ -48,7 +48,6 @@ const Checkout = () => {
   const buyerName = useMemo(() => {
     return profile?.full_name || user?.user_metadata?.full_name || user?.email || 'Anonymous';
   }, [profile, user]);
-
 
   if (!product) {
     return (
@@ -75,6 +74,20 @@ const Checkout = () => {
 
     setIsOrdering(true);
     try {
+      if (paymentMethod === 'cod') {
+        // -------- COD path --------
+        const { data, error } = await supabase.rpc('create_cod_order', { _product_id: product.id });
+        if (error) throw error;
+        if (!data) throw new Error('Order creation failed');
+
+        setOrderId(data.id);
+        setOrderCode(data.order_code);
+        setShowOrderModal(true);
+        setIsOrdering(false);
+        return;
+      }
+
+      // -------- Paystack path --------
       const callbackUrl = `${window.location.origin}/checkout?productId=${product.id}&paid=1`;
       const { data, error } = await supabase.functions.invoke('paystack-init', {
         body: { productId: product.id, callbackUrl },
@@ -82,32 +95,30 @@ const Checkout = () => {
       if (error) throw error;
       if (!data?.authorization_url) throw new Error('No authorization URL returned');
 
-      // Persist the order info so we can show the confirmation modal on return
       sessionStorage.setItem(
         'pendingOrder',
         JSON.stringify({ orderId: data.order_id, orderCode: data.order_code }),
       );
 
-      // Redirect to Paystack hosted checkout
       window.location.href = data.authorization_url;
     } catch (err: any) {
-      console.error('Payment init error:', err);
+      console.error('Checkout error:', err);
       let reason = '';
       try {
         const body = await err?.context?.json?.();
         if (body?.error) reason = String(body.error);
-      } catch {
-        /* ignore */
-      }
+      } catch { /* ignore */ }
       const friendly = /no longer available/i.test(reason)
         ? 'This item has already been sold.'
         : /not found/i.test(reason)
           ? 'This item is no longer listed.'
           : /unauthorized|authentication/i.test(reason)
             ? 'Please sign in again to continue.'
-            : 'Could not start the payment. Please try again.';
+            : /your own/i.test(reason)
+              ? 'You cannot buy your own listing.'
+              : 'Could not start the checkout. Please try again.';
       toast({
-        title: 'Payment failed',
+        title: 'Checkout failed',
         description: friendly,
         variant: 'destructive',
       });
@@ -115,7 +126,7 @@ const Checkout = () => {
     }
   };
 
-  const serviceFee = Math.round(product.price * 0.05);
+  const serviceFee = paymentMethod === 'paystack' ? Math.round(product.price * 0.05) : 0;
   const total = product.price + serviceFee;
 
   return (
@@ -135,13 +146,12 @@ const Checkout = () => {
         </motion.h1>
 
         <div className="grid gap-6 md:grid-cols-5">
-          {/* Order Summary — left/top */}
+          {/* Order Summary */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             className="md:col-span-3 space-y-4"
           >
-            {/* Product card */}
             <div className="rounded-2xl border border-border bg-card p-5">
               <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-4 flex items-center gap-2">
                 <Package className="h-4 w-4" /> Order Summary
@@ -161,7 +171,6 @@ const Checkout = () => {
               </div>
             </div>
 
-            {/* Buyer info */}
             <div className="rounded-2xl border border-border bg-card p-5">
               <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
                 <User className="h-4 w-4" /> Buyer Details
@@ -178,6 +187,60 @@ const Checkout = () => {
               </div>
             </div>
 
+            {/* Payment method */}
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
+                <CreditCard className="h-4 w-4" /> Payment Method
+              </h2>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('paystack')}
+                  className={`w-full flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
+                    paymentMethod === 'paystack'
+                      ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                      : 'border-border hover:border-primary/40'
+                  }`}
+                >
+                  <CreditCard className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="font-heading font-semibold text-sm">Pay with Card</p>
+                      <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                        Escrow protected
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Secure escrow — funds held until you confirm delivery. 5% service fee applies.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('cod')}
+                  className={`w-full flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
+                    paymentMethod === 'cod'
+                      ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                      : 'border-border hover:border-primary/40'
+                  }`}
+                >
+                  <Banknote className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="font-heading font-semibold text-sm">Cash on Delivery</p>
+                      <span className="inline-flex items-center rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-600">
+                        Fee-free
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Pay the seller in cash when you meet to collect the item. No service fee during launch.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
             {/* Meetup notice */}
             <div className="rounded-2xl border border-border bg-card p-5">
               <h2 className="font-heading font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
@@ -189,7 +252,7 @@ const Checkout = () => {
             </div>
           </motion.div>
 
-          {/* Payment summary — right/bottom */}
+          {/* Payment summary */}
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
@@ -204,10 +267,18 @@ const Checkout = () => {
                   <span className="text-muted-foreground">Item price</span>
                   <span>R{product.price.toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Service fee (5%)</span>
-                  <span>R{serviceFee.toLocaleString()}</span>
-                </div>
+                {paymentMethod === 'paystack' && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Service fee (5%)</span>
+                    <span>R{serviceFee.toLocaleString()}</span>
+                  </div>
+                )}
+                {paymentMethod === 'cod' && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Service fee</span>
+                    <span className="text-green-600 font-medium">Free (launch offer)</span>
+                  </div>
+                )}
                 <hr className="border-border" />
                 <div className="flex justify-between font-heading font-bold text-lg">
                   <span>Total</span>
@@ -215,13 +286,22 @@ const Checkout = () => {
                 </div>
               </div>
 
-              {/* Escrow badge */}
-              <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
-                <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-                <span className="text-[11px] font-medium text-primary">Escrow Protected — funds held securely until you confirm delivery</span>
-              </div>
+              {paymentMethod === 'paystack' ? (
+                <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                  <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                  <span className="text-[11px] font-medium text-primary">
+                    Escrow Protected — funds held securely until you confirm delivery
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2">
+                  <Banknote className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                    Pay R{total.toLocaleString()} cash to the seller at handover, then scan the QR code to confirm.
+                  </span>
+                </div>
+              )}
 
-              {/* Confirmation checkbox */}
               <label className="flex items-start gap-3 cursor-pointer group">
                 <input
                   type="checkbox"
@@ -250,8 +330,17 @@ const Checkout = () => {
                 className="w-full gradient-accent rounded-xl py-3 font-heading font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50 gap-2"
                 size="lg"
               >
-                <CreditCard className="h-4 w-4" />
-                {isOrdering ? 'Processing...' : 'Confirm & Pay'}
+                {paymentMethod === 'paystack' ? (
+                  <>
+                    <CreditCard className="h-4 w-4" />
+                    {isOrdering ? 'Processing...' : 'Confirm & Pay'}
+                  </>
+                ) : (
+                  <>
+                    <Banknote className="h-4 w-4" />
+                    {isOrdering ? 'Placing order...' : 'Place Order (Pay on Delivery)'}
+                  </>
+                )}
               </Button>
 
               <p className="text-[10px] text-center text-muted-foreground">

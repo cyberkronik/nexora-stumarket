@@ -54,11 +54,37 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ----------------------------------------------------------------
+    // COD guard: if this product already has an active Cash-on-Delivery
+    // order, reject Paystack initialization. The buyer should not be
+    // able to pay by card once a COD order is in flight.
+    // ----------------------------------------------------------------
+    const { data: activeCodOrder } = await supabase
+      .from("orders")
+      .select("id, order_code, status")
+      .eq("product_id", productId)
+      .eq("payment_method", "cod")
+      .in("status", ["pending", "confirmed"])
+      .limit(1)
+      .maybeSingle();
+
+    if (activeCodOrder) {
+      return new Response(
+        JSON.stringify({
+          error:
+            "This item has an active Cash on Delivery order and cannot be paid by card. Cancel the COD order first.",
+        }),
+        {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
+
     // Validate the post-payment return URL: only allow same-origin URLs
     // (matching the request's Origin/Referer) or the known app domains.
-    // Anything else is ignored so callers can't redirect buyers to a fake site.
     const ALLOWED_HOSTS = new Set([
-      "https://nexora-studentsmarket.vercel.app/",
+      "nexora-studentsmarket.vercel.app",
       "localhost",
       "127.0.0.1",
     ]);
