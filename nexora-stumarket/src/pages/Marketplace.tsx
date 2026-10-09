@@ -1,16 +1,17 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Search, Loader2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import ProductCard from '@/components/products/ProductCard';
 import CategoryPicker from '@/components/marketplace/CategoryPicker';
 import SEO from '@/components/seo/SEO';
-import { mockProducts, categories } from '@/data/mockData';
+import { categories } from '@/data/mockData';
+import { supabase } from '@/integrations/supabase/client';
+import { rowToProduct } from '@/lib/productAdapter';
 import { useWishlist } from '@/hooks/useWishlist';
 import { useBehaviorNotifications } from '@/hooks/useBehaviorNotifications';
-import type { ProductCategory } from '@/types';
+import type { Product, ProductCategory } from '@/types';
 
 const validCategories: string[] = categories.map(c => c.id);
 
@@ -21,8 +22,13 @@ const Marketplace = () => {
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all'>(
     catParam && validCategories.includes(catParam) ? (catParam as ProductCategory) : 'all'
   );
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
   const { isSaved, toggle } = useWishlist();
-  useBehaviorNotifications({ page: 'marketplace', category: activeCategory === 'all' ? undefined : activeCategory });
+  useBehaviorNotifications({
+    page: 'marketplace',
+    category: activeCategory === 'all' ? undefined : activeCategory,
+  });
 
   useEffect(() => {
     const cat = searchParams.get('cat');
@@ -32,6 +38,69 @@ const Marketplace = () => {
       setActiveCategory('all');
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchProducts = async () => {
+      setLoading(true);
+
+      // 1. Fetch products
+      const { data: productsData, error: productsErr } = await supabase
+        .from('products')
+        .select('*')
+        .eq('is_sold', false)
+        .order('created_at', { ascending: false });
+
+      if (cancelled) return;
+
+      if (productsErr) {
+        console.error('Failed to load products:', productsErr);
+        setProducts([]);
+        setLoading(false);
+        return;
+      }
+
+      // 2. Fetch seller profiles
+      const sellerIds = [...new Set((productsData ?? []).map((p: any) => p.seller_id))];
+      const profileMap = new Map<string, any>();
+
+      if (sellerIds.length > 0) {
+        const { data: profilesData } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, university, role')
+          .in('id', sellerIds);
+        (profilesData ?? []).forEach((p: any) => profileMap.set(p.id, p));
+      }
+
+      if (cancelled) return;
+
+      // 3. Merge
+      setProducts(
+        (productsData ?? []).map((row: any) =>
+          rowToProduct(row, profileMap.get(row.seller_id) ?? null)
+        )
+      );
+      setLoading(false);
+    };
+
+    fetchProducts();
+
+    // Live updates when sellers add/remove items
+    const channel = supabase
+      .channel('marketplace-products')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        () => { fetchProducts(); }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const handleCategoryChange = (cat: ProductCategory | 'all') => {
     setActiveCategory(cat);
@@ -43,12 +112,12 @@ const Marketplace = () => {
   };
 
   const filtered = useMemo(() => {
-    return mockProducts.filter(p => {
+    return products.filter(p => {
       const matchSearch = p.title.toLowerCase().includes(search.toLowerCase());
       const matchCat = activeCategory === 'all' || p.category === activeCategory;
       return matchSearch && matchCat && !p.isSold;
     });
-  }, [search, activeCategory]);
+  }, [products, search, activeCategory]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -76,7 +145,11 @@ const Marketplace = () => {
           <CategoryPicker active={activeCategory} onChange={handleCategoryChange} />
         </div>
 
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <Search className="h-12 w-12 mb-4" />
             <p className="font-heading font-semibold text-lg">No listings found</p>

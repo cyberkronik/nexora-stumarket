@@ -1,32 +1,74 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Star, MessageCircle, CreditCard, ChevronLeft, ChevronRight, Zap, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Star, MessageCircle, CreditCard, ChevronLeft, ChevronRight, Zap, ShieldCheck, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import SEO from '@/components/seo/SEO';
 import SellerBadge from '@/components/shared/SellerBadge';
 import StarRating from '@/components/shared/StarRating';
-import OrderConfirmationModal from '@/components/orders/OrderConfirmationModal';
-import { mockProducts, mockReviews } from '@/data/mockData';
+import { mockReviews } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
+import { rowToProduct } from '@/lib/productAdapter';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { useBehaviorNotifications } from '@/hooks/useBehaviorNotifications';
+import type { Product } from '@/types';
 
 const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const product = mockProducts.find(p => p.id === id);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
   const [imgIndex, setImgIndex] = useState(0);
-  const [isOrdering] = useState(false);
   const { user } = useAuth();
   const { toast } = useToast();
   useBehaviorNotifications({ page: 'product-detail', productTitle: product?.title });
 
-  // Simulated "students viewing" count — seeded by product id for consistency
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+
+    const fetchProduct = async () => {
+      setLoading(true);
+
+      const { data: productRow, error: productErr } = await supabase
+        .from('products')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (productErr || !productRow) {
+        console.error('Failed to load product:', productErr);
+        setProduct(null);
+        setLoading(false);
+        return;
+      }
+
+      let sellerProfile = null;
+      if (productRow.seller_id) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, university, role')
+          .eq('id', productRow.seller_id)
+          .maybeSingle();
+        sellerProfile = prof;
+      }
+
+      if (cancelled) return;
+      setProduct(rowToProduct(productRow, sellerProfile));
+      setImgIndex(0);
+      setLoading(false);
+    };
+
+    fetchProduct();
+    return () => { cancelled = true; };
+  }, [id]);
+
   const baseViewers = useMemo(() => {
-    const seed = parseInt(product?.id || '0', 10);
+    const seed = (product?.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
     return Math.max(2, (seed * 7 + 3) % 12);
   }, [product?.id]);
   const [viewers, setViewers] = useState(baseViewers);
@@ -39,6 +81,18 @@ const ProductDetail = () => {
     return () => clearInterval(interval);
   }, [baseViewers]);
 
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center py-32">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+        <Footer />
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div className="min-h-screen bg-background">
@@ -47,6 +101,7 @@ const ProductDetail = () => {
           <p className="text-muted-foreground">Product not found</p>
           <Link to="/marketplace" className="mt-4 inline-block text-primary hover:underline">Back to marketplace</Link>
         </div>
+        <Footer />
       </div>
     );
   }
@@ -57,6 +112,10 @@ const ProductDetail = () => {
     if (!user) {
       toast({ title: 'Please sign in', description: 'You need to be logged in to place an order.', variant: 'destructive' });
       navigate('/login');
+      return;
+    }
+    if (product.sellerId === user.id) {
+      toast({ title: 'Cannot buy your own item', description: 'You listed this product.', variant: 'destructive' });
       return;
     }
     navigate(`/checkout?productId=${product.id}`);
@@ -112,7 +171,6 @@ const ProductDetail = () => {
             <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{product.category} · {product.condition}</span>
             <h1 className="font-heading text-xl font-bold mb-2 sm:text-2xl lg:text-3xl">{product.title}</h1>
 
-            {/* Urgency: students viewing */}
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -120,13 +178,12 @@ const ProductDetail = () => {
             >
               <Zap className="h-3.5 w-3.5 shrink-0 text-destructive animate-pulse" />
               <span className="text-xs font-semibold text-destructive sm:text-sm">
-                 {viewers} students viewing this now
+                {viewers} students viewing this now
               </span>
             </motion.div>
 
             <p className="font-heading text-2xl font-bold text-primary mb-3 sm:text-3xl">R{product.price.toLocaleString()}</p>
 
-            {/* Escrow badge */}
             <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 mb-4">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="text-[11px] font-medium text-primary sm:text-xs">Escrow Protected — funds held until you confirm delivery</span>
@@ -136,11 +193,10 @@ const ProductDetail = () => {
 
             <div className="flex gap-2 mb-6 sm:gap-3 sm:mb-8">
               <button
-                disabled={isOrdering}
                 onClick={handleBuyNow}
-                className="flex-1 gradient-accent flex items-center justify-center gap-2 rounded-xl py-3 font-heading font-semibold text-sm text-accent-foreground transition-all hover:opacity-90 disabled:opacity-50 sm:py-3.5"
+                className="flex-1 gradient-accent flex items-center justify-center gap-2 rounded-xl py-3 font-heading font-semibold text-sm text-accent-foreground transition-all hover:opacity-90 sm:py-3.5"
               >
-                <CreditCard className="h-4 w-4" /> {isOrdering ? 'Processing...' : 'Buy Now'}
+                <CreditCard className="h-4 w-4" /> Buy Now
               </button>
               <Link
                 to={`/messages?sellerId=${product.sellerId}&sellerName=${encodeURIComponent(product.seller.name)}&productId=${product.id}&productTitle=${encodeURIComponent(product.title)}`}
