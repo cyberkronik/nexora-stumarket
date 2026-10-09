@@ -1,15 +1,16 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, CreditCard, Package, User, MapPin, AlertTriangle, Banknote } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, CreditCard, Package, User, MapPin, AlertTriangle, Banknote, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import OrderConfirmationModal from '@/components/orders/OrderConfirmationModal';
-import { mockProducts } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
+import { rowToProduct } from '@/lib/productAdapter';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
+import type { Product } from '@/types';
 
 type PaymentMethod = 'paystack' | 'cod';
 
@@ -20,7 +21,8 @@ const Checkout = () => {
   const { toast } = useToast();
 
   const productId = searchParams.get('productId');
-  const product = mockProducts.find(p => p.id === productId);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [productLoading, setProductLoading] = useState(true);
 
   const [isOrdering, setIsOrdering] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -28,6 +30,51 @@ const Checkout = () => {
   const [orderCode, setOrderCode] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paystack');
+
+  // Fetch the product from Supabase
+  useEffect(() => {
+    if (!productId) {
+      setProductLoading(false);
+      return;
+    }
+    let cancelled = false;
+
+    const fetchProduct = async () => {
+      setProductLoading(true);
+
+      const { data: productRow, error: productErr } = await supabase
+        .from('products')
+        .select('*')
+        .eq('id', productId)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (productErr || !productRow) {
+        console.error('Failed to load product for checkout:', productErr);
+        setProduct(null);
+        setProductLoading(false);
+        return;
+      }
+
+      let sellerProfile = null;
+      if (productRow.seller_id) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, university, role')
+          .eq('id', productRow.seller_id)
+          .maybeSingle();
+        sellerProfile = prof;
+      }
+
+      if (cancelled) return;
+      setProduct(rowToProduct(productRow, sellerProfile));
+      setProductLoading(false);
+    };
+
+    fetchProduct();
+    return () => { cancelled = true; };
+  }, [productId]);
 
   // When user returns from Paystack with ?paid=1, show the confirmation modal.
   useEffect(() => {
@@ -49,6 +96,18 @@ const Checkout = () => {
     return profile?.full_name || user?.user_metadata?.full_name || user?.email || 'Anonymous';
   }, [profile, user]);
 
+  if (productLoading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center py-32">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+        <Footer />
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div className="min-h-screen bg-background">
@@ -57,6 +116,7 @@ const Checkout = () => {
           <p className="text-muted-foreground">Product not found.</p>
           <Link to="/marketplace" className="mt-4 inline-block text-primary hover:underline">Back to marketplace</Link>
         </div>
+        <Footer />
       </div>
     );
   }
