@@ -46,6 +46,26 @@ const Messages = () => {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Preload notification sound once
+  useEffect(() => {
+    const audio = new Audio('/sounds/new-order.mp3');
+    audio.preload = 'auto';
+    audioRef.current = audio;
+  }, []);
+
+  const playNotification = useCallback(() => {
+    if (!audioRef.current) return;
+    try {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().catch(() => {
+        // Autoplay blocked — user needs to interact with the page first
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Auth guard
   useEffect(() => {
@@ -135,7 +155,6 @@ const Messages = () => {
     if (!user || !sellerId) return;
 
     (async () => {
-      // Look for existing conversation
       let { data: existing } = await supabase
         .from('conversations')
         .select('*')
@@ -144,7 +163,6 @@ const Messages = () => {
         .eq('product_id', productId ?? '')
         .maybeSingle();
 
-      // Create if missing
       if (!existing) {
         const { data: created, error: createErr } = await supabase
           .from('conversations')
@@ -208,7 +226,6 @@ const Messages = () => {
         })),
       }));
 
-      // Mark incoming messages as read
       const unreadIds = rows.filter(m => m.receiver_id === user.id && !m.is_read).map(m => m.id);
       if (unreadIds.length > 0) {
         await supabase.from('messages').update({ is_read: true }).in('id', unreadIds);
@@ -227,6 +244,8 @@ const Messages = () => {
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selectedConvo}` },
         (payload) => {
           const m = payload.new as DbMessage;
+          const isIncoming = m.receiver_id === user.id;
+
           setMessages(prev => {
             const existing = prev[selectedConvo] || [];
             if (existing.some(x => x.id === m.id)) return prev;
@@ -244,8 +263,17 @@ const Messages = () => {
             };
           });
 
-          // If we're the receiver, mark it read right away
-          if (m.receiver_id === user.id) {
+          if (isIncoming) {
+            // Play notification sound
+            playNotification();
+
+            // Show toast preview
+            toast({
+              title: 'New message',
+              description: m.content.length > 60 ? m.content.slice(0, 60) + '…' : m.content,
+            });
+
+            // Mark as read immediately since the conversation is open
             supabase.from('messages').update({ is_read: true }).eq('id', m.id).then(() => {
               loadConversations();
             });
@@ -260,7 +288,7 @@ const Messages = () => {
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [selectedConvo, user, loadConversations]);
+  }, [selectedConvo, user, loadConversations, playNotification, toast]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -290,7 +318,6 @@ const Messages = () => {
       toast({ title: 'Message failed', description: error.message, variant: 'destructive' });
       setNewMessage(content);
     } else {
-      // Bump conversation's last_message_at
       await supabase
         .from('conversations')
         .update({ last_message_at: new Date().toISOString() })
