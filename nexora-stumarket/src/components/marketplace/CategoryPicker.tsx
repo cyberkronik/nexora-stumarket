@@ -49,7 +49,7 @@ const CategoryPicker = ({ active, onChange }: Props) => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.95 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-0 top-full mt-2 z-50 w-72 rounded-2xl border border-border bg-card shadow-xl overflow-hidden"
+              className="absolute left-0 top-full mt-2 z-50 w-64 rounded-2xl border border-border bg-card shadow-xl overflow-hidden"
             >
               <div className="px-4 py-3 border-b border-border">
                 <p className="font-heading text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
