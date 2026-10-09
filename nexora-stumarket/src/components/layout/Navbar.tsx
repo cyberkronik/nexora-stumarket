@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, MessageCircle, Sun, Moon, LogOut, ScanLine, LayoutDashboard, ShoppingBag, Settings, Bell, Heart, Shield } from 'lucide-react';
+import { Menu, X, MessageCircle, Sun, Moon, LogOut, ScanLine, LayoutDashboard, ShoppingBag, Settings, Bell, Heart, Shield, PlusCircle } from 'lucide-react';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import { motion, AnimatePresence } from 'framer-motion';
 import nexoraLogo from '@/assets/nexora-logo.png';
@@ -78,6 +78,17 @@ const Navbar = () => {
                 <LayoutDashboard className="w-4 h-4" />
                 Dashboard
               </Link>
+              {profile?.role === 'seller' && (
+                <Link
+                  to="/sell"
+                  className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                    isActive('/sell') ? 'text-primary' : 'text-foreground/70 hover:text-primary'
+                  }`}
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  Sell
+                </Link>
+              )}
               <Link
                 to="/scan"
                 className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
@@ -170,6 +181,11 @@ const Navbar = () => {
                   <Link to={profile?.role === 'seller' ? '/seller-dashboard' : '/buyer-dashboard'} onClick={() => setIsOpen(false)} className={`flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium ${isActive('/seller-dashboard') || isActive('/buyer-dashboard') ? 'bg-primary/10 text-primary font-semibold' : 'text-muted-foreground'}`}>
                     <LayoutDashboard className="w-4 h-4" /> Dashboard
                   </Link>
+                  {profile?.role === 'seller' && (
+                    <Link to="/sell" onClick={() => setIsOpen(false)} className={`flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium ${isActive('/sell') ? 'bg-primary/10 text-primary font-semibold' : 'text-muted-foreground'}`}>
+                      <PlusCircle className="w-4 h-4" /> Sell
+                    </Link>
+                  )}
                    <Link to="/scan" onClick={() => setIsOpen(false)} className={`flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium ${isActive('/scan') ? 'bg-primary/10 text-primary font-semibold' : 'text-muted-foreground'}`}>
                     <ScanLine className="w-4 h-4" /> Scan
                   </Link>
