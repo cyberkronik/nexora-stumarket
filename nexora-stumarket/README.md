@@ -162,7 +162,7 @@ Build a campus student marketplace called **Nexora Market** using React (17+), T
 
 This project was built by FallNex Industries
 
-**Live app**: https://nexorastudent.vercel.app
+**Live app**: https://nexora-studentsmarket.vercel.app/
 
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.

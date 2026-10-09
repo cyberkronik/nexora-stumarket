@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
     // (matching the request's Origin/Referer) or the known app domains.
     // Anything else is ignored so callers can't redirect buyers to a fake site.
     const ALLOWED_HOSTS = new Set([
-      "nexora-studentmarket.vercel.app",
+      "https://nexora-studentsmarket.vercel.app/",
       "localhost",
       "127.0.0.1",
     ]);
