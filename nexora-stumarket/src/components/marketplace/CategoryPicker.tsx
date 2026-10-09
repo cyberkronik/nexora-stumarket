@@ -37,7 +37,6 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
 
   return (
     <>
-      {/* Trigger button */}
       <button
         onClick={() => setOpen(!open)}
         className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium transition-all ${
@@ -55,7 +54,6 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
       <AnimatePresence>
         {open && (
           <>
-            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -64,7 +62,6 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
               onClick={() => setOpen(false)}
             />
 
-            {/* Bottom sheet on mobile, dropdown on desktop */}
             <motion.div
               initial={{ y: '100%', opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -72,15 +69,13 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
               className="
                 fixed inset-x-0 bottom-0 z-50 max-h-[75vh] overflow-y-auto rounded-t-3xl border-t border-border bg-card shadow-2xl
-                md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-80 md:max-h-[70vh] md:rounded-2xl md:border
+                md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-80 md:max-h-[500px] md:rounded-2xl md:border
               "
             >
-              {/* Drag handle — mobile only */}
               <div className="flex justify-center pt-3 pb-1 md:hidden">
                 <div className="h-1.5 w-12 rounded-full bg-border" />
               </div>
 
-              {/* Header */}
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <p className="font-heading text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" /> Browse by category
@@ -94,7 +89,6 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
                 </button>
               </div>
 
-              {/* List */}
               <div className="p-2 pb-8 md:pb-2">
                 {categories_list.map(item => {
                   const isActive = active === item.id;
