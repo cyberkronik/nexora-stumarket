@@ -71,6 +71,17 @@ const ScanOrder = () => {
     setOrder(null);
     setErrorMsg('');
 
+    // Give React a tick to render the #qr-reader element before html5-qrcode
+    // tries to attach to it. This is required on mobile.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const el = document.getElementById('qr-reader');
+    if (!el) {
+      setState('error');
+      setErrorMsg('Scanner element not ready. Please try again.');
+      return;
+    }
+
     try {
       const scanner = new Html5Qrcode('qr-reader');
       scannerRef.current = scanner;
@@ -79,15 +90,30 @@ const ScanOrder = () => {
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: 250, height: 250 } },
         async (decodedText) => {
-          await scanner.stop();
+          try {
+            await scanner.stop();
+          } catch { /* ignore */ }
           scannerRef.current = null;
           await handleScanned(decodedText);
         },
         () => {} // ignore scan errors
       );
     } catch (err: any) {
+      console.error('Scanner start error:', err);
+      const msg = String(err?.message ?? err ?? '').toLowerCase();
       setState('error');
-      setErrorMsg('Camera access denied. Please allow camera permissions.');
+      setErrorMsg(
+        msg.includes('permission') || msg.includes('denied') || msg.includes('notallowed')
+          ? 'Camera blocked. Open browser settings for this site → Camera → Allow, then reload.'
+          : msg.includes('notfound') || msg.includes('no camera')
+            ? 'No camera detected on this device.'
+            : msg.includes('notreadable') || msg.includes('in use')
+              ? 'Camera is in use by another app. Close it and try again.'
+              : msg.includes('secure') || msg.includes('https')
+                ? 'Camera needs HTTPS. Open the site via https://, not http://.'
+                : `Could not start camera: ${err?.message ?? 'unknown error'}`
+      );
+      scannerRef.current = null;
     }
   };
 
