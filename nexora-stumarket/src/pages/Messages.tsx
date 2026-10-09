@@ -45,25 +45,65 @@ const Messages = () => {
   const [loadingConvos, setLoadingConvos] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUnlockedRef = useRef(false);
 
-  // Preload notification sound once
+  // Preload + unlock the notification sound on first user interaction
   useEffect(() => {
     const audio = new Audio('/sounds/new-order.mp3');
     audio.preload = 'auto';
     audioRef.current = audio;
+
+    const unlock = () => {
+      if (audioUnlockedRef.current || !audioRef.current) return;
+      audioRef.current.volume = 0;
+      audioRef.current
+        .play()
+        .then(() => {
+          audioRef.current!.pause();
+          audioRef.current!.currentTime = 0;
+          audioRef.current!.volume = 1;
+          audioUnlockedRef.current = true;
+          setAudioUnlocked(true);
+          console.log('[Audio] unlocked');
+        })
+        .catch((e) => {
+          audioRef.current!.volume = 1;
+          console.log('[Audio] unlock attempt failed:', e.message);
+        });
+    };
+
+    document.addEventListener('touchstart', unlock, { once: true });
+    document.addEventListener('click', unlock, { once: true });
+    document.addEventListener('keydown', unlock, { once: true });
+
+    return () => {
+      document.removeEventListener('touchstart', unlock);
+      document.removeEventListener('click', unlock);
+      document.removeEventListener('keydown', unlock);
+    };
   }, []);
 
   const playNotification = useCallback(() => {
     if (!audioRef.current) return;
     try {
       audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => {
-        // Autoplay blocked — user needs to interact with the page first
+      audioRef.current.volume = 1;
+      audioRef.current.play().catch((e) => {
+        console.log('[Audio] play failed:', e.message);
       });
-    } catch {
-      // ignore
+    } catch (err) {
+      console.log('[Audio] error:', err);
+    }
+  }, []);
+
+  const vibrate = useCallback(() => {
+    if ('vibrate' in navigator) {
+      try {
+        navigator.vibrate(200);
+      } catch { /* ignore */ }
     }
   }, []);
 
@@ -94,7 +134,6 @@ const Messages = () => {
     const rows = (convos ?? []) as DbConversation[];
     const otherIds = rows.map(c => (c.buyer_id === user.id ? c.seller_id : c.buyer_id));
 
-    // Fetch profiles for the other users
     const uniqueIds = [...new Set(otherIds)];
     const profileMap = new Map<string, DbProfile>();
     if (uniqueIds.length > 0) {
@@ -105,7 +144,6 @@ const Messages = () => {
       (profiles ?? []).forEach((p: any) => profileMap.set(p.id, p));
     }
 
-    // Fetch last message + unread count per conversation
     const convosView: ConversationView[] = [];
     for (const c of rows) {
       const otherId = c.buyer_id === user.id ? c.seller_id : c.buyer_id;
@@ -236,7 +274,6 @@ const Messages = () => {
 
     loadMessages();
 
-    // Realtime subscription for this conversation
     const channel = supabase
       .channel(`messages-${selectedConvo}`)
       .on(
@@ -264,16 +301,24 @@ const Messages = () => {
           });
 
           if (isIncoming) {
-            // Play notification sound
+            // Sound
             playNotification();
 
-            // Show toast preview
+            // Vibration (Android, and iOS Safari 16.4+)
+            vibrate();
+
+            // Toast
             toast({
               title: 'New message',
               description: m.content.length > 60 ? m.content.slice(0, 60) + '…' : m.content,
             });
 
-            // Mark as read immediately since the conversation is open
+            // Flash the tab title so the user notices
+            const original = document.title;
+            document.title = 'New message — Nexora Market';
+            window.setTimeout(() => { document.title = original; }, 5000);
+
+            // Mark as read since the conversation is open
             supabase.from('messages').update({ is_read: true }).eq('id', m.id).then(() => {
               loadConversations();
             });
@@ -288,15 +333,12 @@ const Messages = () => {
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [selectedConvo, user, loadConversations, playNotification, toast]);
+  }, [selectedConvo, user, loadConversations, playNotification, vibrate, toast]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [selectedConvo, messages]);
 
-  // -----------------------------------------------------------------
-  // Send a message
-  // -----------------------------------------------------------------
   const handleSend = async () => {
     if (!newMessage.trim() || !selectedConvo || !user || sending) return;
     const convo = conversations.find(c => c.id === selectedConvo);
@@ -333,7 +375,29 @@ const Messages = () => {
     <div className="min-h-screen bg-background">
       <Navbar />
       <div className="container mx-auto px-4 py-6">
-        <h1 className="font-heading text-2xl font-bold mb-6">Messages</h1>
+        <div className="mb-6 flex items-center justify-between gap-4">
+          <h1 className="font-heading text-2xl font-bold">Messages</h1>
+          {!audioUnlocked && (
+            <button
+              onClick={() => {
+                // Trigger the unlock manually
+                if (audioRef.current) {
+                  audioRef.current.volume = 0;
+                  audioRef.current.play().then(() => {
+                    audioRef.current!.pause();
+                    audioRef.current!.currentTime = 0;
+                    audioRef.current!.volume = 1;
+                    audioUnlockedRef.current = true;
+                    setAudioUnlocked(true);
+                  }).catch(() => {});
+                }
+              }}
+              className="rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Enable sound
+            </button>
+          )}
+        </div>
         <div className="rounded-2xl border border-border bg-card overflow-hidden" style={{ height: 'calc(100vh - 12rem)' }}>
           <div className="flex h-full">
             {/* Conversations list */}
