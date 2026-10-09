@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, Sparkles, X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { categories as categoryMeta } from '@/data/mockData';
 import type { ProductCategory } from '@/types';
 
@@ -77,8 +77,8 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
               </div>
 
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <p className="font-heading text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3" /> Browse by category
+                <p className="font-heading text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Browse by category
                 </p>
                 <button
                   onClick={() => setOpen(false)}
