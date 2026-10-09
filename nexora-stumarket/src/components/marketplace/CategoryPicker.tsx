@@ -36,7 +36,7 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
   ];
 
   return (
-    <>
+    <div className="relative">
       <button
         onClick={() => setOpen(!open)}
         className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium transition-all ${
@@ -69,7 +69,7 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
               className="
                 fixed inset-x-0 bottom-0 z-50 max-h-[75vh] overflow-y-auto rounded-t-3xl border-t border-border bg-card shadow-2xl
-                md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-80 md:max-h-[500px] md:rounded-2xl md:border
+                md:absolute md:inset-x-auto md:bottom-auto md:right-0 md:top-full md:mt-2 md:w-80 md:max-h-[min(600px,calc(100vh-6rem))] md:rounded-2xl md:border
               "
             >
               <div className="flex justify-center pt-3 pb-1 md:hidden">
@@ -121,7 +121,7 @@ const CategoryPicker = ({ active, onChange, counts = {}, totalCount }: Props) =>
           </>
         )}
       </AnimatePresence>
-    </>
+    </div>
   );
 };
 
