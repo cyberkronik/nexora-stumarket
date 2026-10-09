@@ -1,10 +1,29 @@
-import { useState, useEffect, useRef } from 'react';
-import { Send, ArrowLeft, MessageCircle } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Send, ArrowLeft, MessageCircle, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import Navbar from '@/components/layout/Navbar';
-import { mockConversations, mockUsers } from '@/data/mockData';
-import type { Conversation } from '@/types';
+import Footer from '@/components/layout/Footer';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/hooks/use-toast';
+import {
+  type DbConversation,
+  type DbMessage,
+  type DbProfile,
+  buildUser,
+} from '@/lib/messagingAdapter';
+import type { User } from '@/types';
+
+interface ConversationView {
+  id: string;
+  otherUser: User;
+  productId: string | null;
+  productTitle: string | null;
+  lastMessageText: string;
+  lastMessageAt: string;
+  unreadCount: number;
+}
 
 interface ChatMessage {
   id: string;
@@ -13,115 +32,275 @@ interface ChatMessage {
   time: string;
 }
 
-const defaultMessages: Record<string, ChatMessage[]> = {
-  '1': [
-    { id: '1', senderId: '3', text: 'Hi! Is the item still available?', time: '10:30' },
-    { id: '2', senderId: '1', text: 'Yes it is! Are you interested?', time: '10:32' },
-    { id: '3', senderId: '3', text: 'Definitely. Can I come see it on campus?', time: '10:35' },
-  ],
-  '2': [
-    { id: '1', senderId: '3', text: 'Hey, I love the braided wig!', time: '14:10' },
-    { id: '2', senderId: '2', text: 'Yes, I can do a discount if you buy today!', time: '14:15' },
-  ],
-};
-
 const Messages = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [conversations, setConversations] = useState<Conversation[]>([...mockConversations]);
+  const navigate = useNavigate();
+  const { user, profile, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+
+  const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [selectedConvo, setSelectedConvo] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState('');
-  const [messages, setMessages] = useState<Record<string, ChatMessage[]>>(defaultMessages);
+  const [messages, setMessages] = useState<Record<string, ChatMessage[]>>({});
+  const [loadingConvos, setLoadingConvos] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Handle deep-link from product chat button
+  // Auth guard
+  useEffect(() => {
+    if (!authLoading && !user) navigate('/login');
+  }, [authLoading, user, navigate]);
+
+  // -----------------------------------------------------------------
+  // Load conversations for the current user
+  // -----------------------------------------------------------------
+  const loadConversations = useCallback(async () => {
+    if (!user) return;
+    setLoadingConvos(true);
+
+    const { data: convos, error } = await supabase
+      .from('conversations')
+      .select('*')
+      .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
+      .order('last_message_at', { ascending: false });
+
+    if (error) {
+      console.error('Failed to load conversations:', error);
+      setLoadingConvos(false);
+      return;
+    }
+
+    const rows = (convos ?? []) as DbConversation[];
+    const otherIds = rows.map(c => (c.buyer_id === user.id ? c.seller_id : c.buyer_id));
+
+    // Fetch profiles for the other users
+    const uniqueIds = [...new Set(otherIds)];
+    const profileMap = new Map<string, DbProfile>();
+    if (uniqueIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, full_name, email, university, role')
+        .in('id', uniqueIds);
+      (profiles ?? []).forEach((p: any) => profileMap.set(p.id, p));
+    }
+
+    // Fetch last message + unread count per conversation
+    const convosView: ConversationView[] = [];
+    for (const c of rows) {
+      const otherId = c.buyer_id === user.id ? c.seller_id : c.buyer_id;
+
+      const { data: lastMsgArr } = await supabase
+        .from('messages')
+        .select('content, created_at')
+        .eq('conversation_id', c.id)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      const { count: unread } = await supabase
+        .from('messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('conversation_id', c.id)
+        .eq('receiver_id', user.id)
+        .eq('is_read', false);
+
+      convosView.push({
+        id: c.id,
+        otherUser: buildUser(profileMap.get(otherId), otherId),
+        productId: c.product_id,
+        productTitle: c.product_title,
+        lastMessageText: lastMsgArr?.[0]?.content ?? '',
+        lastMessageAt: lastMsgArr?.[0]?.created_at ?? c.last_message_at,
+        unreadCount: unread ?? 0,
+      });
+    }
+
+    setConversations(convosView);
+    setLoadingConvos(false);
+  }, [user]);
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
+
+  // -----------------------------------------------------------------
+  // Handle deep-link from product page: ?sellerId=X&productId=Y
+  // -----------------------------------------------------------------
   useEffect(() => {
     const sellerId = searchParams.get('sellerId');
     const sellerName = searchParams.get('sellerName');
     const productId = searchParams.get('productId');
     const productTitle = searchParams.get('productTitle');
 
-    if (sellerId && productId) {
-      // Find existing conversation for this product+seller
-      const existing = conversations.find(
-        c => c.productId === productId && c.participants.some(p => p.id === sellerId)
-      );
+    if (!user || !sellerId) return;
+
+    (async () => {
+      // Look for existing conversation
+      let { data: existing } = await supabase
+        .from('conversations')
+        .select('*')
+        .eq('buyer_id', user.id)
+        .eq('seller_id', sellerId)
+        .eq('product_id', productId ?? '')
+        .maybeSingle();
+
+      // Create if missing
+      if (!existing) {
+        const { data: created, error: createErr } = await supabase
+          .from('conversations')
+          .insert({
+            buyer_id: user.id,
+            seller_id: sellerId,
+            product_id: productId ?? null,
+            product_title: productTitle ?? sellerName ?? 'Chat',
+          })
+          .select('*')
+          .single();
+
+        if (createErr) {
+          console.error('Failed to create conversation:', createErr);
+          toast({ title: 'Could not start chat', description: createErr.message, variant: 'destructive' });
+          setSearchParams({}, { replace: true });
+          return;
+        }
+        existing = created;
+      }
 
       if (existing) {
         setSelectedConvo(existing.id);
-      } else {
-        // Create a new conversation
-        const seller = mockUsers.find(u => u.id === sellerId) || {
-          id: sellerId,
-          name: sellerName || 'Seller',
-          email: '',
-          avatar: '',
-          role: 'seller' as const,
-          university: 'University of the Free State',
-          isVerified: true,
-          isTrustedSeller: false,
-          totalSales: 0,
-          rating: 0,
-          reviewCount: 0,
-          joinedAt: new Date().toISOString(),
-        };
-        const buyer = mockUsers[2]; // current user placeholder
-        const newConvoId = `new-${Date.now()}`;
-        const newConvo: Conversation = {
-          id: newConvoId,
-          participants: [seller, buyer],
-          lastMessage: {
-            id: 'placeholder',
-            senderId: buyer.id,
-            receiverId: seller.id,
-            text: '',
-            createdAt: new Date().toISOString(),
-            isRead: false,
-          },
-          unreadCount: 0,
-          productId,
-          productTitle: productTitle || 'Product',
-        };
-        setConversations(prev => [newConvo, ...prev]);
-        setMessages(prev => ({ ...prev, [newConvoId]: [] }));
-        setSelectedConvo(newConvoId);
+        await loadConversations();
+      }
+      setSearchParams({}, { replace: true });
+    })();
+  }, [user, searchParams, setSearchParams, toast, loadConversations]);
+
+  // -----------------------------------------------------------------
+  // Load messages for the selected conversation + realtime
+  // -----------------------------------------------------------------
+  useEffect(() => {
+    if (!selectedConvo || !user) return;
+    let cancelled = false;
+
+    const loadMessages = async () => {
+      setLoadingMessages(true);
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('conversation_id', selectedConvo)
+        .order('created_at', { ascending: true });
+
+      if (cancelled) return;
+
+      if (error) {
+        console.error('Failed to load messages:', error);
+        setLoadingMessages(false);
+        return;
       }
 
-      // Clear params so refresh doesn't re-create
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams]);
+      const rows = (data ?? []) as DbMessage[];
+      setMessages(prev => ({
+        ...prev,
+        [selectedConvo]: rows.map(m => ({
+          id: m.id,
+          senderId: m.sender_id,
+          text: m.content,
+          time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        })),
+      }));
+
+      // Mark incoming messages as read
+      const unreadIds = rows.filter(m => m.receiver_id === user.id && !m.is_read).map(m => m.id);
+      if (unreadIds.length > 0) {
+        await supabase.from('messages').update({ is_read: true }).in('id', unreadIds);
+        loadConversations();
+      }
+      setLoadingMessages(false);
+    };
+
+    loadMessages();
+
+    // Realtime subscription for this conversation
+    const channel = supabase
+      .channel(`messages-${selectedConvo}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selectedConvo}` },
+        (payload) => {
+          const m = payload.new as DbMessage;
+          setMessages(prev => {
+            const existing = prev[selectedConvo] || [];
+            if (existing.some(x => x.id === m.id)) return prev;
+            return {
+              ...prev,
+              [selectedConvo]: [
+                ...existing,
+                {
+                  id: m.id,
+                  senderId: m.sender_id,
+                  text: m.content,
+                  time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                },
+              ],
+            };
+          });
+
+          // If we're the receiver, mark it read right away
+          if (m.receiver_id === user.id) {
+            supabase.from('messages').update({ is_read: true }).eq('id', m.id).then(() => {
+              loadConversations();
+            });
+          } else {
+            loadConversations();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+    };
+  }, [selectedConvo, user, loadConversations]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [selectedConvo, messages]);
 
+  // -----------------------------------------------------------------
+  // Send a message
+  // -----------------------------------------------------------------
+  const handleSend = async () => {
+    if (!newMessage.trim() || !selectedConvo || !user || sending) return;
+    const convo = conversations.find(c => c.id === selectedConvo);
+    if (!convo) return;
+
+    setSending(true);
+    const content = newMessage.trim();
+    setNewMessage('');
+
+    const { error } = await supabase.from('messages').insert({
+      conversation_id: selectedConvo,
+      sender_id: user.id,
+      receiver_id: convo.otherUser.id,
+      content,
+    });
+
+    if (error) {
+      console.error('Failed to send message:', error);
+      toast({ title: 'Message failed', description: error.message, variant: 'destructive' });
+      setNewMessage(content);
+    } else {
+      // Bump conversation's last_message_at
+      await supabase
+        .from('conversations')
+        .update({ last_message_at: new Date().toISOString() })
+        .eq('id', selectedConvo);
+    }
+    setSending(false);
+  };
+
   const selected = conversations.find(c => c.id === selectedConvo);
   const currentMessages = selectedConvo ? (messages[selectedConvo] || []) : [];
-
-  const handleSend = () => {
-    if (!newMessage.trim() || !selectedConvo) return;
-    const now = new Date();
-    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-    const msg: ChatMessage = {
-      id: `msg-${Date.now()}`,
-      senderId: '3', // current user
-      text: newMessage.trim(),
-      time: timeStr,
-    };
-    setMessages(prev => ({
-      ...prev,
-      [selectedConvo]: [...(prev[selectedConvo] || []), msg],
-    }));
-    // Update last message in conversation
-    setConversations(prev =>
-      prev.map(c =>
-        c.id === selectedConvo
-          ? { ...c, lastMessage: { ...c.lastMessage, text: msg.text, createdAt: now.toISOString() } }
-          : c
-      )
-    );
-    setNewMessage('');
-  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -140,9 +319,18 @@ const Messages = () => {
                 />
               </div>
               <div className="overflow-y-auto" style={{ height: 'calc(100% - 57px)' }}>
-                {conversations.map(convo => {
-                  const other = convo.participants[0];
-                  return (
+                {loadingConvos ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                  </div>
+                ) : conversations.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+                    <MessageCircle className="h-10 w-10 mb-3 opacity-40" />
+                    <p className="text-sm">No conversations yet</p>
+                    <p className="text-xs">Click "Chat" on any product to start one</p>
+                  </div>
+                ) : (
+                  conversations.map(convo => (
                     <button
                       key={convo.id}
                       onClick={() => setSelectedConvo(convo.id)}
@@ -151,11 +339,11 @@ const Messages = () => {
                       }`}
                     >
                       <div className="h-10 w-10 rounded-full gradient-primary flex items-center justify-center text-sm text-primary-foreground font-bold shrink-0">
-                        {other.name[0]}
+                        {convo.otherUser.name[0]}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold truncate">{other.name}</span>
+                          <span className="text-sm font-semibold truncate">{convo.otherUser.name}</span>
                           {convo.unreadCount > 0 && (
                             <span className="h-5 w-5 rounded-full gradient-accent flex items-center justify-center text-[10px] text-accent-foreground font-bold">
                               {convo.unreadCount}
@@ -163,15 +351,15 @@ const Messages = () => {
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground truncate">
-                          {convo.lastMessage.text || 'Start a conversation...'}
+                          {convo.lastMessageText || 'Start a conversation...'}
                         </p>
                         {convo.productTitle && (
                           <p className="text-[10px] text-primary mt-0.5">Re: {convo.productTitle}</p>
                         )}
                       </div>
                     </button>
-                  );
-                })}
+                  ))
+                )}
               </div>
             </div>
 
@@ -184,40 +372,45 @@ const Messages = () => {
                       <ArrowLeft className="h-5 w-5" />
                     </button>
                     <div className="h-8 w-8 rounded-full gradient-primary flex items-center justify-center text-xs text-primary-foreground font-bold">
-                      {selected.participants[0].name[0]}
+                      {selected.otherUser.name[0]}
                     </div>
                     <div>
-                      <p className="text-sm font-semibold">{selected.participants[0].name}</p>
+                      <p className="text-sm font-semibold">{selected.otherUser.name}</p>
                       {selected.productTitle && (
                         <p className="text-[10px] text-muted-foreground">Re: {selected.productTitle}</p>
                       )}
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                    {currentMessages.length === 0 && (
+                    {loadingMessages ? (
+                      <div className="flex items-center justify-center py-12">
+                        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                      </div>
+                    ) : currentMessages.length === 0 ? (
                       <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
                         <MessageCircle className="h-10 w-10 mb-3 opacity-40" />
                         <p className="text-sm font-medium">Start the conversation</p>
-                        <p className="text-xs">Say hi to {selected.participants[0].name} about {selected.productTitle}</p>
+                        <p className="text-xs">Say hi to {selected.otherUser.name} about {selected.productTitle}</p>
                       </div>
+                    ) : (
+                      currentMessages.map(msg => (
+                        <motion.div
+                          key={msg.id}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className={`flex ${msg.senderId === user?.id ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
+                            msg.senderId === user?.id
+                              ? 'gradient-primary text-primary-foreground rounded-br-md'
+                              : 'bg-secondary text-secondary-foreground rounded-bl-md'
+                          }`}>
+                            <p>{msg.text}</p>
+                            <p className={`text-[10px] mt-1 ${msg.senderId === user?.id ? 'text-primary-foreground/60' : 'text-muted-foreground'}`}>{msg.time}</p>
+                          </div>
+                        </motion.div>
+                      ))
                     )}
-                    {currentMessages.map(msg => (
-                      <motion.div
-                        key={msg.id}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className={`flex ${msg.senderId === '3' ? 'justify-end' : 'justify-start'}`}
-                      >
-                        <div className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
-                          msg.senderId === '3'
-                            ? 'gradient-primary text-primary-foreground rounded-br-md'
-                            : 'bg-secondary text-secondary-foreground rounded-bl-md'
-                        }`}>
-                          <p>{msg.text}</p>
-                          <p className={`text-[10px] mt-1 ${msg.senderId === '3' ? 'text-primary-foreground/60' : 'text-muted-foreground'}`}>{msg.time}</p>
-                        </div>
-                      </motion.div>
-                    ))}
                     <div ref={messagesEndRef} />
                   </div>
                   <div className="border-t border-border p-4">
@@ -231,13 +424,14 @@ const Messages = () => {
                         value={newMessage}
                         onChange={e => setNewMessage(e.target.value)}
                         className="flex-1 rounded-xl border border-input bg-background px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring"
-                        autoFocus
+                        disabled={sending}
                       />
                       <button
                         type="submit"
-                        className="gradient-primary rounded-xl p-2.5 text-primary-foreground transition-all hover:opacity-90"
+                        disabled={sending || !newMessage.trim()}
+                        className="gradient-primary rounded-xl p-2.5 text-primary-foreground transition-all hover:opacity-90 disabled:opacity-50"
                       >
-                        <Send className="h-4 w-4" />
+                        {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                       </button>
                     </form>
                   </div>
@@ -253,6 +447,7 @@ const Messages = () => {
           </div>
         </div>
       </div>
+      <Footer />
     </div>
   );
 };
