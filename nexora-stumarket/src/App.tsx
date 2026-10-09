@@ -15,6 +15,7 @@ import Messages from "./pages/Messages";
 import AdminDashboard from "./pages/AdminDashboard";
 import ScanOrder from "./pages/ScanOrder";
 import SellerDashboard from "./pages/SellerDashboard";
+import CreateListing from "./pages/CreateListing";
 import BuyerDashboard from "./pages/BuyerDashboard";
 import OrderHistory from "./pages/OrderHistory";
 import Notifications from "./pages/Notifications";
@@ -52,6 +53,7 @@ const App = () => (
               <Route path="/admin" element={<ProtectedRoute requiredRole="admin"><AdminDashboard /></ProtectedRoute>} />
               <Route path="/scan" element={<ProtectedRoute><ScanOrder /></ProtectedRoute>} />
               <Route path="/seller-dashboard" element={<ProtectedRoute requiredRole="seller"><SellerDashboard /></ProtectedRoute>} />
+              <Route path="/sell" element={<ProtectedRoute requiredRole="seller"><CreateListing /></ProtectedRoute>} />
               <Route path="/buyer-dashboard" element={<ProtectedRoute><BuyerDashboard /></ProtectedRoute>} />
               <Route path="/orders" element={<ProtectedRoute><OrderHistory /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />

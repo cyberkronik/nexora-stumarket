@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Package, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { Package, CheckCircle, Clock, AlertTriangle, PlusCircle } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { supabase } from '@/integrations/supabase/client';
@@ -91,7 +92,13 @@ const SellerDashboard = () => {
       <Navbar />
       <div className="container mx-auto px-4 py-8">
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-          <h1 className="font-heading text-2xl font-bold mb-6">Seller Dashboard</h1>
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <h1 className="font-heading text-2xl font-bold">Seller Dashboard</h1>
+            <Button onClick={() => navigate('/sell')} className="gap-2">
+              <PlusCircle className="w-4 h-4" />
+              List an Item
+            </Button>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
             {[
