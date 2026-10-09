@@ -102,7 +102,7 @@ const sections = [
       'Disputes must be raised through the platform. Fallnex (Pty) Ltd will mediate in good faith using chat logs, delivery evidence, and QR confirmation records.',
       'If a dispute cannot be resolved internally, it may be referred to mediation or arbitration in accordance with South African law.',
       'The Consumer Protection Act (CPA) and the Electronic Communications and Transactions Act (ECTA) apply where relevant.',
-      'These terms were last updated on 9 October 2026.',
+      'These terms were last updated on 9 September 2026.',
     ],
   },
 ];
