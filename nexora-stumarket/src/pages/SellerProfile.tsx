@@ -1,24 +1,101 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, Calendar, MessageCircle } from 'lucide-react';
+import { ArrowLeft, MapPin, Calendar, MessageCircle, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import ProductCard from '@/components/products/ProductCard';
 import SellerBadge from '@/components/shared/SellerBadge';
 import StarRating from '@/components/shared/StarRating';
-import { mockUsers, mockProducts, mockReviews } from '@/data/mockData';
+import { supabase } from '@/integrations/supabase/client';
+import { rowToProduct } from '@/lib/productAdapter';
+import type { Product, User } from '@/types';
 
 const SellerProfile = () => {
   const { id } = useParams();
-  const seller = mockUsers.find(u => u.id === id);
-  const products = mockProducts.filter(p => p.sellerId === id);
-  const reviews = mockReviews.filter(r => r.sellerId === id);
+  const [seller, setSeller] = useState<User | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+
+    const load = async () => {
+      setLoading(true);
+
+      // 1. Fetch the seller profile
+      const { data: profileRow, error: profileErr } = await supabase
+        .from('profiles')
+        .select('id, full_name, email, university, role')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (profileErr || !profileRow) {
+        setSeller(null);
+        setProducts([]);
+        setLoading(false);
+        return;
+      }
+
+      const sellerView: User = {
+        id: profileRow.id,
+        name: profileRow.full_name || 'Anonymous',
+        email: profileRow.email || '',
+        avatar: '',
+        role: (profileRow.role as User['role']) ?? 'seller',
+        university: profileRow.university || 'University of the Free State',
+        isVerified: true,
+        isTrustedSeller: false,
+        totalSales: 0,
+        rating: 5.0,
+        reviewCount: 0,
+        joinedAt: '',
+      };
+      setSeller(sellerView);
+
+      // 2. Fetch this seller's products
+      const { data: productRows } = await supabase
+        .from('products')
+        .select('*')
+        .eq('seller_id', id)
+        .eq('is_sold', false)
+        .order('created_at', { ascending: false });
+
+      if (cancelled) return;
+
+      setProducts(
+        (productRows ?? []).map((row: any) => rowToProduct(row, profileRow))
+      );
+      setLoading(false);
+    };
+
+    load();
+    return () => { cancelled = true; };
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center py-32">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+        <Footer />
+      </div>
+    );
+  }
 
   if (!seller) {
     return (
       <div className="min-h-screen bg-background">
         <Navbar />
-        <div className="container mx-auto px-4 py-20 text-center text-muted-foreground">Seller not found</div>
+        <div className="container mx-auto px-4 py-20 text-center text-muted-foreground">
+          Seller not found
+        </div>
+        <Footer />
       </div>
     );
   }
@@ -40,7 +117,9 @@ const SellerProfile = () => {
               <h1 className="font-heading text-2xl font-bold mb-1">{seller.name}</h1>
               <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-sm text-muted-foreground mb-3">
                 <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {seller.university}</span>
-                <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Joined {seller.joinedAt}</span>
+                {seller.joinedAt && (
+                  <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Joined {seller.joinedAt}</span>
+                )}
               </div>
               <SellerBadge isVerified={seller.isVerified} isTrusted={seller.isTrustedSeller} />
               <div className="mt-3 flex items-center justify-center md:justify-start gap-4">
@@ -52,35 +131,26 @@ const SellerProfile = () => {
                 <span className="text-sm text-muted-foreground">{seller.totalSales} sales</span>
               </div>
             </div>
-            <Link to="/messages" className="flex items-center gap-2 rounded-xl border border-border px-5 py-3 font-heading font-semibold text-sm transition-colors hover:bg-secondary shrink-0">
+            <Link
+              to={`/messages?sellerId=${seller.id}&sellerName=${encodeURIComponent(seller.name)}`}
+              className="flex items-center gap-2 rounded-xl border border-border px-5 py-3 font-heading font-semibold text-sm transition-colors hover:bg-secondary shrink-0"
+            >
               <MessageCircle className="h-4 w-4" /> Message
             </Link>
           </div>
         </motion.div>
 
         <h2 className="font-heading text-xl font-bold mb-4">Listings ({products.length})</h2>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 mb-12">
-          {products.map((p, i) => (
-            <ProductCard key={p.id} product={p} index={i} />
-          ))}
-        </div>
-
-        {reviews.length > 0 && (
-          <>
-            <h2 className="font-heading text-xl font-bold mb-4">Reviews ({reviews.length})</h2>
-            <div className="flex flex-col gap-4 mb-12">
-              {reviews.map(r => (
-                <div key={r.id} className="rounded-xl border border-border bg-card p-5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <StarRating rating={r.rating} size={14} />
-                    <span className="text-sm font-medium">{r.buyerName}</span>
-                    <span className="text-xs text-muted-foreground">{r.createdAt}</span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">{r.text}</p>
-                </div>
-              ))}
-            </div>
-          </>
+        {products.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center mb-12">
+            <p className="text-sm text-muted-foreground">This seller hasn't listed anything yet.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 mb-12">
+            {products.map((p, i) => (
+              <ProductCard key={p.id} product={p} index={i} />
+            ))}
+          </div>
         )}
       </div>
       <Footer />

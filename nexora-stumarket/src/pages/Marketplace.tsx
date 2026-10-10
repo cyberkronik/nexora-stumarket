@@ -101,7 +101,7 @@ const Marketplace = () => {
       if (sellerIds.length > 0) {
         const { data: profilesData } = await supabase
           .from('profiles')
-          .select('id, full_name, email, university, role')
+          .select('id, full_name, email, university, role,rating_avg, review_count')
           .in('id', sellerIds);
         (profilesData ?? []).forEach((p: any) => profileMap.set(p.id, p));
       }

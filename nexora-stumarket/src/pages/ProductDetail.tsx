@@ -7,7 +7,6 @@ import Footer from '@/components/layout/Footer';
 import SEO from '@/components/seo/SEO';
 import SellerBadge from '@/components/shared/SellerBadge';
 import StarRating from '@/components/shared/StarRating';
-import { mockReviews } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
 import { rowToProduct } from '@/lib/productAdapter';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,12 +14,22 @@ import { useToast } from '@/hooks/use-toast';
 import { useBehaviorNotifications } from '@/hooks/useBehaviorNotifications';
 import type { Product } from '@/types';
 
+interface Review {
+  id: string;
+  buyer_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  buyer_name?: string;
+}
+
 const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [imgIndex, setImgIndex] = useState(0);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const { user } = useAuth();
   const { toast } = useToast();
   useBehaviorNotifications({ page: 'product-detail', productTitle: product?.title });
@@ -29,7 +38,7 @@ const ProductDetail = () => {
     if (!id) return;
     let cancelled = false;
 
-    const fetchProduct = async () => {
+    const fetchAll = async () => {
       setLoading(true);
 
       const { data: productRow, error: productErr } = await supabase
@@ -47,23 +56,48 @@ const ProductDetail = () => {
         return;
       }
 
-      let sellerProfile = null;
-      if (productRow.seller_id) {
-        const { data: prof } = await supabase
+      // Fetch seller + reviews in parallel
+      const [profRes, reviewRes] = await Promise.all([
+        supabase
           .from('profiles')
-          .select('id, full_name, email, university, role')
+          .select('id, full_name, email, university, role, rating_avg, review_count')
           .eq('id', productRow.seller_id)
-          .maybeSingle();
-        sellerProfile = prof;
+          .maybeSingle(),
+        supabase
+          .from('reviews')
+          .select('id, buyer_id, rating, comment, created_at')
+          .eq('seller_id', productRow.seller_id)
+          .order('created_at', { ascending: false })
+          .limit(10),
+      ]);
+
+      if (cancelled) return;
+
+      setProduct(rowToProduct(productRow, profRes.data));
+
+      const reviewRows = (reviewRes.data ?? []) as Review[];
+
+      // Fetch buyer names for each review
+      if (reviewRows.length > 0) {
+        const buyerIds = [...new Set(reviewRows.map(r => r.buyer_id))];
+        const { data: buyerProfiles } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', buyerIds);
+        const nameMap = new Map((buyerProfiles ?? []).map((p: any) => [p.id, p.full_name]));
+
+        reviewRows.forEach(r => {
+          r.buyer_name = nameMap.get(r.buyer_id) || 'Anonymous';
+        });
       }
 
       if (cancelled) return;
-      setProduct(rowToProduct(productRow, sellerProfile));
+      setReviews(reviewRows);
       setImgIndex(0);
       setLoading(false);
     };
 
-    fetchProduct();
+    fetchAll();
     return () => { cancelled = true; };
   }, [id]);
 
@@ -105,8 +139,6 @@ const ProductDetail = () => {
       </div>
     );
   }
-
-  const reviews = mockReviews.filter(r => r.sellerId === product.sellerId);
 
   const handleBuyNow = () => {
     if (!user) {
@@ -219,28 +251,37 @@ const ProductDetail = () => {
               </div>
               <SellerBadge isVerified={product.seller.isVerified} isTrusted={product.seller.isTrustedSeller} />
               <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
-                <div className="flex items-center gap-1">
-                  <Star className="h-3.5 w-3.5 fill-accent text-accent" />
-                  <span className="font-medium text-foreground">{product.seller.rating}</span>
-                  ({product.seller.reviewCount} reviews)
-                </div>
-                <span>·</span>
-                <span>{product.seller.totalSales} sales</span>
+                {product.seller.reviewCount > 0 ? (
+                  <>
+                    <div className="flex items-center gap-1">
+                      <Star className="h-3.5 w-3.5 fill-accent text-accent" />
+                      <span className="font-medium text-foreground">{product.seller.rating}</span>
+                      <span>({product.seller.reviewCount} {product.seller.reviewCount === 1 ? 'review' : 'reviews'})</span>
+                    </div>
+                  </>
+                ) : (
+                  <span>No reviews yet</span>
+                )}
               </div>
             </div>
 
             {/* Reviews */}
             {reviews.length > 0 && (
               <div className="mt-8">
-                <h2 className="font-heading font-semibold mb-4">Seller Reviews</h2>
+                <h2 className="font-heading font-semibold mb-4">
+                  Seller Reviews ({product.seller.reviewCount})
+                </h2>
                 <div className="flex flex-col gap-4">
                   {reviews.map(r => (
                     <div key={r.id} className="rounded-lg border border-border p-4">
                       <div className="flex items-center gap-2 mb-2">
                         <StarRating rating={r.rating} size={14} />
-                        <span className="text-xs text-muted-foreground">{r.buyerName}</span>
+                        <span className="text-xs font-medium">{r.buyer_name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(r.created_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </span>
                       </div>
-                      <p className="text-sm text-muted-foreground">{r.text}</p>
+                      <p className="text-sm text-muted-foreground">{r.comment}</p>
                     </div>
                   ))}
                 </div>

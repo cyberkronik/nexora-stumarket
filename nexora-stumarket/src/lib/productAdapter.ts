@@ -22,6 +22,8 @@ interface DbProfileRow {
   email: string | null;
   university: string | null;
   role: string | null;
+  rating_avg?: number | null;
+  review_count?: number | null;
 }
 
 export function rowToProduct(
@@ -36,10 +38,10 @@ export function rowToProduct(
     role: (sellerProfile?.role as User['role']) ?? 'seller',
     university: sellerProfile?.university || 'University of the Free State',
     isVerified: true,
-    isTrustedSeller: false,
+    isTrustedSeller: (sellerProfile?.review_count ?? 0) >= 10,
     totalSales: 0,
-    rating: 5.0,
-    reviewCount: 0,
+    rating: Number(sellerProfile?.rating_avg ?? 0),
+    reviewCount: Number(sellerProfile?.review_count ?? 0),
     joinedAt: '',
   };
 
