@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { buildOrderQrValue } from '@/lib/orderQr';
 import { QRCodeSVG } from 'qrcode.react';
-import { ShoppingBag, CheckCircle, Clock, XCircle, Ban } from 'lucide-react';
+import { ShoppingBag, CheckCircle, Clock, XCircle, Ban, Star } from 'lucide-react';
 import RefundTracker from '@/components/orders/RefundTracker';
+import LeaveReviewModal from '@/components/orders/LeaveReviewModal';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ interface Order {
   order_code: string;
   product_id: string;
   product_title: string;
+  seller_id: string;
   seller_name: string;
   amount: number;
   currency: string;
@@ -45,14 +47,26 @@ const OrderHistory = () => {
   const [fetching, setFetching] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [cancellingOrder, setCancellingOrder] = useState<Order | null>(null);
+  const [reviewingOrder, setReviewingOrder] = useState<Order | null>(null);
+  const [reviewedOrderIds, setReviewedOrderIds] = useState<Set<string>>(new Set());
   const { toast } = useToast();
 
   useEffect(() => {
     if (!loading && !user) navigate('/login');
   }, [user, loading, navigate]);
 
+  const loadReviewedOrders = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('reviews')
+      .select('order_id')
+      .eq('buyer_id', user.id);
+    setReviewedOrderIds(new Set((data ?? []).map((r: any) => r.order_id)));
+  };
+
   useEffect(() => {
     if (!user) return;
+
     const fetchOrders = async () => {
       const { data } = await supabase
         .from('orders')
@@ -62,7 +76,9 @@ const OrderHistory = () => {
       setOrders((data as Order[]) || []);
       setFetching(false);
     };
+
     fetchOrders();
+    loadReviewedOrders();
 
     const channel = supabase
       .channel('buyer-orders')
@@ -105,48 +121,74 @@ const OrderHistory = () => {
             </Card>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {orders.map((order) => (
-                <Card key={order.id} className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setSelectedOrder(order)}>
-                  <CardContent className="p-5 space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="font-heading font-semibold text-sm">{order.product_title}</p>
-                        <p className="text-xs text-muted-foreground">by {order.seller_name}</p>
+              {orders.map((order) => {
+                const hasReviewed = reviewedOrderIds.has(order.id);
+                const canReview = order.status === 'confirmed' && !hasReviewed;
+
+                return (
+                  <Card key={order.id} className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setSelectedOrder(order)}>
+                    <CardContent className="p-5 space-y-3">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <p className="font-heading font-semibold text-sm">{order.product_title}</p>
+                          <p className="text-xs text-muted-foreground">by {order.seller_name}</p>
+                        </div>
+                        <Badge
+                          variant={order.status === 'confirmed' ? 'default' : order.status === 'cancelled' ? 'destructive' : 'outline'}
+                          className="gap-1 shrink-0"
+                        >
+                          {order.status === 'confirmed' ? <CheckCircle className="h-3 w-3" /> : order.status === 'cancelled' ? <Ban className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                          {order.status === 'confirmed' ? 'Verified' : order.status === 'cancelled' ? 'Cancelled' : 'Pending'}
+                        </Badge>
                       </div>
-                      <Badge
-                        variant={order.status === 'confirmed' ? 'default' : order.status === 'cancelled' ? 'destructive' : 'outline'}
-                        className="gap-1 shrink-0"
-                      >
-                        {order.status === 'confirmed' ? <CheckCircle className="h-3 w-3" /> : order.status === 'cancelled' ? <Ban className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                        {order.status === 'confirmed' ? 'Verified' : order.status === 'cancelled' ? 'Cancelled' : 'Pending'}
-                      </Badge>
-                    </div>
-                    <div className="flex items-end justify-between">
-                      <p className="font-bold text-primary">R{Number(order.amount).toLocaleString()}</p>
-                      <p className="text-xs text-muted-foreground">{format(new Date(order.created_at), 'dd MMM yyyy')}</p>
-                    </div>
-                    <p className="text-[10px] font-mono text-muted-foreground">#{order.order_code.toUpperCase()}</p>
-                    {order.status === 'cancelled' && (
-                      <RefundTracker cancelledAt={order.created_at} />
-                    )}
-                    {order.status === 'pending' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="w-full mt-1 text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 text-xs"
-                        onClick={(e) => { e.stopPropagation(); setCancellingOrder(order); }}
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> Cancel Order
-                      </Button>
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
+                      <div className="flex items-end justify-between">
+                        <p className="font-bold text-primary">R{Number(order.amount).toLocaleString()}</p>
+                        <p className="text-xs text-muted-foreground">{format(new Date(order.created_at), 'dd MMM yyyy')}</p>
+                      </div>
+                      <p className="text-[10px] font-mono text-muted-foreground">#{order.order_code.toUpperCase()}</p>
+
+                      {order.status === 'cancelled' && (
+                        <RefundTracker cancelledAt={order.created_at} />
+                      )}
+
+                      {order.status === 'pending' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full mt-1 text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 text-xs"
+                          onClick={(e) => { e.stopPropagation(); setCancellingOrder(order); }}
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Cancel Order
+                        </Button>
+                      )}
+
+                      {canReview && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full mt-1 gap-1.5 text-xs border-primary/40 text-primary hover:bg-primary/10"
+                          onClick={(e) => { e.stopPropagation(); setReviewingOrder(order); }}
+                        >
+                          <Star className="h-3.5 w-3.5" /> Leave Review
+                        </Button>
+                      )}
+
+                      {order.status === 'confirmed' && hasReviewed && (
+                        <p className="text-center text-[11px] text-muted-foreground pt-1">
+                          <Star className="h-3 w-3 inline mr-1 fill-accent text-accent" />
+                          You reviewed this order
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </motion.div>
       </div>
 
+      {/* Order QR modal */}
       <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrder(null)}>
         {selectedOrder && (
           <DialogContent className="sm:max-w-sm">
@@ -169,10 +211,15 @@ const OrderHistory = () => {
               {selectedOrder.status === 'cancelled' && (
                 <RefundTracker cancelledAt={selectedOrder.created_at} />
               )}
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap justify-center">
                 {selectedOrder.status === 'pending' && (
                   <Button variant="destructive" size="sm" className="gap-1" onClick={() => { setSelectedOrder(null); setCancellingOrder(selectedOrder); }}>
                     <XCircle className="h-3.5 w-3.5" /> Cancel
+                  </Button>
+                )}
+                {selectedOrder.status === 'confirmed' && !reviewedOrderIds.has(selectedOrder.id) && (
+                  <Button variant="outline" size="sm" className="gap-1 border-primary/40 text-primary" onClick={() => { setSelectedOrder(null); setReviewingOrder(selectedOrder); }}>
+                    <Star className="h-3.5 w-3.5" /> Leave Review
                   </Button>
                 )}
                 <Button variant="outline" size="sm" onClick={() => setSelectedOrder(null)}>Close</Button>
@@ -181,7 +228,6 @@ const OrderHistory = () => {
           </DialogContent>
         )}
       </Dialog>
-
 
       {/* Cancel confirmation dialog */}
       <AlertDialog open={!!cancellingOrder} onOpenChange={(open) => !open && setCancellingOrder(null)}>
@@ -216,6 +262,23 @@ const OrderHistory = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Review modal */}
+      <LeaveReviewModal
+        open={!!reviewingOrder}
+        onOpenChange={(open) => !open && setReviewingOrder(null)}
+        order={reviewingOrder ? {
+          id: reviewingOrder.id,
+          product_title: reviewingOrder.product_title,
+          seller_name: reviewingOrder.seller_name,
+          seller_id: reviewingOrder.seller_id,
+        } : null}
+        onSubmitted={() => {
+          if (reviewingOrder) {
+            setReviewedOrderIds(prev => new Set(prev).add(reviewingOrder.id));
+          }
+        }}
+      />
 
       <Footer />
     </div>
