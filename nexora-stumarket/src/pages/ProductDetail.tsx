@@ -34,6 +34,11 @@ const ProductDetail = () => {
   const { toast } = useToast();
   useBehaviorNotifications({ page: 'product-detail', productTitle: product?.title });
 
+  // Real-time viewer count via Supabase Presence
+  const [viewers, setViewers] = useState(1);
+  const [viewersReady, setViewersReady] = useState(false);
+
+  // Fetch product + seller + reviews
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
@@ -77,7 +82,7 @@ const ProductDetail = () => {
 
       const reviewRows = (reviewRes.data ?? []) as Review[];
 
-      // Fetch buyer names for each review
+      // Fetch buyer names for reviews
       if (reviewRows.length > 0) {
         const buyerIds = [...new Set(reviewRows.map(r => r.buyer_id))];
         const { data: buyerProfiles } = await supabase
@@ -101,19 +106,45 @@ const ProductDetail = () => {
     return () => { cancelled = true; };
   }, [id]);
 
-  const baseViewers = useMemo(() => {
-    const seed = (product?.id || '').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    return Math.max(2, (seed * 7 + 3) % 12);
-  }, [product?.id]);
-  const [viewers, setViewers] = useState(baseViewers);
-
+  // Realtime presence for viewer count
   useEffect(() => {
-    setViewers(baseViewers);
-    const interval = setInterval(() => {
-      setViewers(v => Math.max(2, v + (Math.random() > 0.5 ? 1 : -1)));
-    }, 8000);
-    return () => clearInterval(interval);
-  }, [baseViewers]);
+    if (!product?.id || !user) {
+      setViewersReady(false);
+      return;
+    }
+    let cancelled = false;
+
+    // Stable per-tab ID so two tabs from the same user count as 2 viewers
+    let tabId = sessionStorage.getItem('nexora_tab_id');
+    if (!tabId) {
+      tabId = Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem('nexora_tab_id', tabId);
+    }
+    const viewerId = `${user.id}-${tabId}`;
+
+    const channel = supabase.channel(`viewers:${product.id}`, {
+      config: { presence: { key: viewerId } },
+    });
+
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        if (cancelled) return;
+        const state = channel.presenceState();
+        const count = Object.keys(state).length;
+        setViewers(Math.max(1, count));
+        setViewersReady(true);
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({ online_at: new Date().toISOString() });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+    };
+  }, [product?.id, user]);
 
   if (loading) {
     return (
@@ -200,25 +231,34 @@ const ProductDetail = () => {
 
           {/* Info */}
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="flex flex-col">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">{product.category} · {product.condition}</span>
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+              {product.category} · {product.condition}
+            </span>
             <h1 className="font-heading text-xl font-bold mb-2 sm:text-2xl lg:text-3xl">{product.title}</h1>
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 mb-3"
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0 text-destructive animate-pulse" />
-              <span className="text-xs font-semibold text-destructive sm:text-sm">
-                {viewers} students viewing this now
-              </span>
-            </motion.div>
+            {/* Real-time viewers badge — only shows when 2+ viewers are live */}
+            {viewersReady && viewers >= 2 && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 mb-3"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0 text-destructive animate-pulse" />
+                <span className="text-xs font-semibold text-destructive sm:text-sm">
+                  {viewers} students viewing this now
+                </span>
+              </motion.div>
+            )}
 
-            <p className="font-heading text-2xl font-bold text-primary mb-3 sm:text-3xl">R{product.price.toLocaleString()}</p>
+            <p className="font-heading text-2xl font-bold text-primary mb-3 sm:text-3xl">
+              R{product.price.toLocaleString()}
+            </p>
 
             <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 mb-4">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="text-[11px] font-medium text-primary sm:text-xs">Escrow Protected — funds held until you confirm delivery</span>
+              <span className="text-[11px] font-medium text-primary sm:text-xs">
+                Escrow Protected — funds held until you confirm delivery
+              </span>
             </div>
 
             <p className="text-muted-foreground text-sm leading-relaxed mb-6">{product.description}</p>
@@ -245,20 +285,20 @@ const ProductDetail = () => {
                   {product.seller.name[0]}
                 </div>
                 <div className="flex-1">
-                  <Link to={`/seller/${product.seller.id}`} className="font-heading font-semibold hover:underline">{product.seller.name}</Link>
+                  <Link to={`/seller/${product.seller.id}`} className="font-heading font-semibold hover:underline">
+                    {product.seller.name}
+                  </Link>
                   <p className="text-xs text-muted-foreground">{product.seller.university}</p>
                 </div>
               </div>
               <SellerBadge isVerified={product.seller.isVerified} isTrusted={product.seller.isTrustedSeller} />
               <div className="mt-3 flex items-center gap-3 text-xs text-muted-foreground">
                 {product.seller.reviewCount > 0 ? (
-                  <>
-                    <div className="flex items-center gap-1">
-                      <Star className="h-3.5 w-3.5 fill-accent text-accent" />
-                      <span className="font-medium text-foreground">{product.seller.rating}</span>
-                      <span>({product.seller.reviewCount} {product.seller.reviewCount === 1 ? 'review' : 'reviews'})</span>
-                    </div>
-                  </>
+                  <div className="flex items-center gap-1">
+                    <Star className="h-3.5 w-3.5 fill-accent text-accent" />
+                    <span className="font-medium text-foreground">{product.seller.rating}</span>
+                    <span>({product.seller.reviewCount} {product.seller.reviewCount === 1 ? 'review' : 'reviews'})</span>
+                  </div>
                 ) : (
                   <span>No reviews yet</span>
                 )}
