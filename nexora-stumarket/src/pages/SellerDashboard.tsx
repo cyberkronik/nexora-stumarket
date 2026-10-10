@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Package, CheckCircle, Clock, AlertTriangle, PlusCircle } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
+import MyListings from '@/components/seller/MyListings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,11 +32,14 @@ const statusConfig: Record<string, { label: string; variant: 'default' | 'second
   disputed: { label: 'Disputed', variant: 'destructive', icon: <AlertTriangle className="h-3.5 w-3.5" /> },
 };
 
+type Tab = 'orders' | 'listings';
+
 const SellerDashboard = () => {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [fetching, setFetching] = useState(true);
+  const [tab, setTab] = useState<Tab>('orders');
 
   useEffect(() => {
     if (!loading && !user) navigate('/login');
@@ -100,6 +104,7 @@ const SellerDashboard = () => {
             </Button>
           </div>
 
+          {/* Stats */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
             {[
               { label: 'Total Orders', value: stats.total, icon: <Package className="h-5 w-5 text-primary" /> },
@@ -119,52 +124,80 @@ const SellerDashboard = () => {
             ))}
           </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="font-heading text-lg">Incoming Orders</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {fetching ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">Loading orders…</p>
-              ) : orders.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">No orders yet.</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Order</TableHead>
-                      <TableHead>Product</TableHead>
-                      <TableHead>Buyer</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Date</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orders.map((order) => {
-                      const cfg = statusConfig[order.status] || statusConfig.pending;
-                      return (
-                        <TableRow key={order.id}>
-                          <TableCell className="font-mono text-xs">#{order.order_code.toUpperCase()}</TableCell>
-                          <TableCell className="font-medium text-sm">{order.product_title}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{order.buyer_name}</TableCell>
-                          <TableCell className="font-semibold">R{Number(order.amount).toLocaleString()}</TableCell>
-                          <TableCell>
-                            <Badge variant={cfg.variant} className="gap-1">
-                              {cfg.icon} {cfg.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {format(new Date(order.created_at), 'dd MMM yyyy')}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+          {/* Tabs */}
+          <div className="flex gap-2 mb-6 border-b border-border">
+            <button
+              onClick={() => setTab('orders')}
+              className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                tab === 'orders'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Incoming Orders
+            </button>
+            <button
+              onClick={() => setTab('listings')}
+              className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                tab === 'listings'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              My Listings
+            </button>
+          </div>
+
+          {tab === 'orders' ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="font-heading text-lg">Incoming Orders</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {fetching ? (
+                  <p className="text-sm text-muted-foreground py-8 text-center">Loading orders…</p>
+                ) : orders.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-8 text-center">No orders yet.</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Order</TableHead>
+                        <TableHead>Product</TableHead>
+                        <TableHead>Buyer</TableHead>
+                        <TableHead>Amount</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Date</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orders.map((order) => {
+                        const cfg = statusConfig[order.status] || statusConfig.pending;
+                        return (
+                          <TableRow key={order.id}>
+                            <TableCell className="font-mono text-xs">#{order.order_code.toUpperCase()}</TableCell>
+                            <TableCell className="font-medium text-sm">{order.product_title}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{order.buyer_name}</TableCell>
+                            <TableCell className="font-semibold">R{Number(order.amount).toLocaleString()}</TableCell>
+                            <TableCell>
+                              <Badge variant={cfg.variant} className="gap-1">
+                                {cfg.icon} {cfg.label}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {format(new Date(order.created_at), 'dd MMM yyyy')}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <MyListings />
+          )}
         </motion.div>
       </div>
       <Footer />

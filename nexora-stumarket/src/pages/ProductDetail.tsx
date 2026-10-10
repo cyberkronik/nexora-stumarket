@@ -1,12 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Star, MessageCircle, CreditCard, ChevronLeft, ChevronRight, Zap, ShieldCheck, Loader2 } from 'lucide-react';
+import { ArrowLeft, Star, MessageCircle, CreditCard, ChevronLeft, ChevronRight, Zap, ShieldCheck, Loader2, Pencil, CheckCircle2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import SEO from '@/components/seo/SEO';
 import SellerBadge from '@/components/shared/SellerBadge';
 import StarRating from '@/components/shared/StarRating';
+import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { rowToProduct } from '@/lib/productAdapter';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,7 +35,6 @@ const ProductDetail = () => {
   const { toast } = useToast();
   useBehaviorNotifications({ page: 'product-detail', productTitle: product?.title });
 
-  // Real-time viewer count via Supabase Presence
   const [viewers, setViewers] = useState(1);
   const [viewersReady, setViewersReady] = useState(false);
 
@@ -61,6 +61,11 @@ const ProductDetail = () => {
         return;
       }
 
+      // Fire-and-forget view increment
+      supabase
+        .rpc('increment_product_view', { _product_id: id })
+        .then(() => {}, () => {});
+
       // Fetch seller + reviews in parallel
       const [profRes, reviewRes] = await Promise.all([
         supabase
@@ -82,7 +87,6 @@ const ProductDetail = () => {
 
       const reviewRows = (reviewRes.data ?? []) as Review[];
 
-      // Fetch buyer names for reviews
       if (reviewRows.length > 0) {
         const buyerIds = [...new Set(reviewRows.map(r => r.buyer_id))];
         const { data: buyerProfiles } = await supabase
@@ -114,7 +118,6 @@ const ProductDetail = () => {
     }
     let cancelled = false;
 
-    // Stable per-tab ID so two tabs from the same user count as 2 viewers
     let tabId = sessionStorage.getItem('nexora_tab_id');
     if (!tabId) {
       tabId = Math.random().toString(36).slice(2, 10);
@@ -171,17 +174,29 @@ const ProductDetail = () => {
     );
   }
 
+  const isOwner = user && product.sellerId === user.id;
+
   const handleBuyNow = () => {
     if (!user) {
       toast({ title: 'Please sign in', description: 'You need to be logged in to place an order.', variant: 'destructive' });
       navigate('/login');
       return;
     }
-    if (product.sellerId === user.id) {
+    if (isOwner) {
       toast({ title: 'Cannot buy your own item', description: 'You listed this product.', variant: 'destructive' });
       return;
     }
     navigate(`/checkout?productId=${product.id}`);
+  };
+
+  const handleMarkSold = async () => {
+    const { error } = await supabase.rpc('bulk_mark_sold', { _product_ids: [product.id] });
+    if (error) {
+      toast({ title: 'Failed', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Marked as sold' });
+    navigate('/seller-dashboard');
   };
 
   return (
@@ -236,7 +251,6 @@ const ProductDetail = () => {
             </span>
             <h1 className="font-heading text-xl font-bold mb-2 sm:text-2xl lg:text-3xl">{product.title}</h1>
 
-            {/* Real-time viewers badge — only shows when 2+ viewers are live */}
             {viewersReady && viewers >= 2 && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -261,22 +275,46 @@ const ProductDetail = () => {
               </span>
             </div>
 
+            {/* Owner action bar */}
+            {isOwner && (
+              <div className="flex flex-wrap items-center gap-2 mb-4 rounded-xl border border-primary/20 bg-primary/5 p-3">
+                <span className="text-xs font-semibold text-primary mr-1">Your listing:</span>
+                <Link to={`/sell?edit=${product.id}`}>
+                  <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
+                    <Pencil className="h-3 w-3" /> Edit
+                  </Button>
+                </Link>
+                {!product.isSold && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleMarkSold}
+                    className="gap-1.5 h-8 text-xs"
+                  >
+                    <CheckCircle2 className="h-3 w-3" /> Mark Sold
+                  </Button>
+                )}
+              </div>
+            )}
+
             <p className="text-muted-foreground text-sm leading-relaxed mb-6">{product.description}</p>
 
-            <div className="flex gap-2 mb-6 sm:gap-3 sm:mb-8">
-              <button
-                onClick={handleBuyNow}
-                className="flex-1 gradient-accent flex items-center justify-center gap-2 rounded-xl py-3 font-heading font-semibold text-sm text-accent-foreground transition-all hover:opacity-90 sm:py-3.5"
-              >
-                <CreditCard className="h-4 w-4" /> Buy Now
-              </button>
-              <Link
-                to={`/messages?sellerId=${product.sellerId}&sellerName=${encodeURIComponent(product.seller.name)}&productId=${product.id}&productTitle=${encodeURIComponent(product.title)}`}
-                className="flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-3 font-heading font-semibold text-sm transition-colors hover:bg-secondary sm:px-5 sm:py-3.5"
-              >
-                <MessageCircle className="h-4 w-4" /> Chat
-              </Link>
-            </div>
+            {!isOwner && (
+              <div className="flex gap-2 mb-6 sm:gap-3 sm:mb-8">
+                <button
+                  onClick={handleBuyNow}
+                  className="flex-1 gradient-accent flex items-center justify-center gap-2 rounded-xl py-3 font-heading font-semibold text-sm text-accent-foreground transition-all hover:opacity-90 sm:py-3.5"
+                >
+                  <CreditCard className="h-4 w-4" /> Buy Now
+                </button>
+                <Link
+                  to={`/messages?sellerId=${product.sellerId}&sellerName=${encodeURIComponent(product.seller.name)}&productId=${product.id}&productTitle=${encodeURIComponent(product.title)}`}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-3 font-heading font-semibold text-sm transition-colors hover:bg-secondary sm:px-5 sm:py-3.5"
+                >
+                  <MessageCircle className="h-4 w-4" /> Chat
+                </Link>
+              </div>
+            )}
 
             {/* Seller Card */}
             <div className="rounded-xl border border-border bg-card p-5">
