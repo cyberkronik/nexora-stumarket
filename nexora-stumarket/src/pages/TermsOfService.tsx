@@ -9,7 +9,7 @@ const sections = [
     icon: <Building2 className="h-5 w-5 text-primary" />,
     title: 'Legal Entity',
     content: [
-      'Nexora Market is a trading name of Fallnex (Pty) Ltd, a company registered in the Republic of South Africa.',
+      'Nexora Market is a trading name of Fallnex Industries (Pty) Ltd, a company registered in the Republic of South Africa.',
       'CIPC Registration Number: 2026/549007/07',
       'These Terms of Service form a binding agreement between you and Fallnex (Pty) Ltd, trading as Nexora Market.',
       'All references to "Nexora Market", "we", "us", or "our" refer to Fallnex (Pty) Ltd.',
