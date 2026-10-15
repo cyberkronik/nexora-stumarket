@@ -15,7 +15,7 @@ const Footer = () => (
             The trusted campus marketplace for South African students. Buy, sell, and connect safely.
           </p>
           <p className="mt-4 text-xs text-muted-foreground/70 leading-relaxed">
-            Nexora Market is a trading name of Fallnex (Pty) Ltd.<br />
+            Nexora Market is a trading name of Fallnex Industries (Pty) Ltd.<br />
             Reg. No. 2026/549007/07.
           </p>
         </div>
@@ -46,7 +46,7 @@ const Footer = () => (
         </div>
       </div>
       <div className="mt-14 border-t border-border pt-6 flex flex-col items-center justify-between gap-2 text-xs text-muted-foreground md:flex-row">
-        <p>© 2026 Fallnex (Pty) Ltd, trading as Nexora Market. All rights reserved.</p>
+        <p>© 2026 Fallnex Industries (Pty) Ltd, trading as Nexora Market. All rights reserved.</p>
         <p className="flex items-center gap-1.5">
           Made with <Heart className="h-3 w-3 text-primary fill-primary" /> for UFS students
         </p>
