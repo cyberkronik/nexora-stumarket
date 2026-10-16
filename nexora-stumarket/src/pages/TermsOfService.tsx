@@ -12,7 +12,7 @@ const sections = [
       'Nexora Market is a trading name of Fallnex Industries (Pty) Ltd, a company registered in the Republic of South Africa.',
       'Nexora Market is a trading name of Fallnex Industries (Pty) Ltd, a company registered in the Republic of South Africa.',
       'CIPC Registration Number: 2026/549007/07',
-      'These Terms of Service form a binding agreement between you and Fallnex Indutries (Pty) Ltd, trading as Nexora Market.',
+      'These Terms of Service form a binding agreement between you and Fallnex Industries (Pty) Ltd, trading as Nexora Market.',
       'All references to "Nexora Market", "we", "us", or "our" refer to Fallnex Industries (Pty) Ltd.',
     ],
   },
