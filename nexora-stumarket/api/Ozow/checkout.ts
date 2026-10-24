@@ -1,13 +1,7 @@
 // api/ozow/checkout.ts
 
-export default async function handler(request: Request) {
-  if (request.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed" }), { 
-      status: 405,
-      headers: { "Content-Type": "application/json" }
-    });
-  }
-
+// Exporting the function specifically as POST prevents the 405 error
+export async function POST(request: Request) {
   try {
     const body = await request.json();
     
