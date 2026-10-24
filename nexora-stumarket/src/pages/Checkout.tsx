@@ -12,7 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import type { Product } from '@/types';
 
-type PaymentMethod = 'ozow' | 'cod'; // Changed from 'paystack' to 'ozow'
+type PaymentMethod = 'ozow' | 'cod';
 
 const Checkout = () => {
   const [searchParams] = useSearchParams();
@@ -152,23 +152,33 @@ const Checkout = () => {
 
       // -------- Ozow path --------
       
-      // 1. Call your new backend API route
       const response = await fetch('/api/ozow/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: total, 
-          reference: `ORD-${Date.now()}`, // Unique reference for this order
+          reference: `ORD-${Date.now()}`, 
         })
       });
 
-      const data = await response.json();
+      // --- NEW SAFER PARSING LOGIC ---
+      const rawText = await response.text(); 
 
-      if (!response.ok || !data.url) {
+      if (!response.ok) {
+        throw new Error(rawText || `Server error: ${response.status}`);
+      }
+
+      if (!rawText) {
+        throw new Error("The server returned an empty response.");
+      }
+
+      const data = JSON.parse(rawText);
+
+      if (!data.url) {
         throw new Error(data.error || 'Ozow did not return a payment URL');
       }
 
-      // 2. Save pending order state (Note: The actual order ID should ideally be created in the webhook or DB before redirect)
+      // 2. Save pending order state
       sessionStorage.setItem(
         'pendingOrder',
         JSON.stringify({ orderId: 'TEMP', orderCode: 'TEMP' }), 
@@ -180,7 +190,6 @@ const Checkout = () => {
     } catch (err: any) {
       console.error('Checkout error:', err);
       
-      // Now we show the actual error message from the API (e.g., "Invalid Client ID")
       const errorMessage = err.message || 'Could not start the checkout. Please try again.';
       
       toast({

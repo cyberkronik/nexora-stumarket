@@ -1,55 +1,44 @@
 // src/pages/api/ozow/checkout.ts
 import type { NextApiRequest, NextApiResponse } from "next";
 
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse
-) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
-    return res.status(405).json({ message: "Method not allowed" });
+    return res.status(405).json({ error: "Method not allowed" });
   }
 
   try {
-    // 1. GET THE ACCESS TOKEN
+    // 1. GET TOKEN
     const tokenResponse = await fetch("https://one.ozow.com/v1/token", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: process.env.OZOW_CLIENT_ID!,
-        client_secret: process.env.OZOW_CLIENT_SECRET!,
+        client_id: process.env.OZOW_CLIENT_ID || "",
+        client_secret: process.env.OZOW_CLIENT_SECRET || "",
         scope: "payments",
         grant_type: "client_credentials",
       }),
     });
 
     if (!tokenResponse.ok) {
-      throw new Error(`Failed to get token: ${await tokenResponse.text()}`);
+      const errText = await tokenResponse.text();
+      console.error("Token error:", errText);
+      return res.status(500).json({ error: `Ozow Auth failed: ${errText}` });
     }
 
     const { access_token } = await tokenResponse.json();
 
-    // 2. CREATE THE PAYMENT USING THE TOKEN
-    const amount = req.body.amount || 100.00; // Get this from your frontend
-    const reference = req.body.reference || "ORDER-001"; // Get this from your frontend
-
+    // 2. CREATE PAYMENT
     const paymentResponse = await fetch("https://one.ozow.com/v1/payments", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        // THIS IS WHERE THE TOKEN GOES
         "Authorization": `Bearer ${access_token}`, 
       },
       body: JSON.stringify({
-        siteCode: process.env.OZOW_SITE_CODE, 
-        amount: {
-          currency: "ZAR",
-          value: amount,
-        },
-        merchantReference: reference,
+        siteCode: process.env.OZOW_SITE_CODE,
+        amount: { currency: "ZAR", value: req.body.amount },
+        merchantReference: req.body.reference,
         beneficiaryReference: "NexoraMarket",
-        // Note: Make sure this return URL is correct
         returnUrl: "https://nexora-studentsmarket.vercel.app/order-confirmation",
       }),
     });
@@ -57,18 +46,16 @@ export default async function handler(
     const paymentData = await paymentResponse.json();
 
     if (!paymentResponse.ok) {
-        // If Ozow rejects the payment, log the exact reason
-        console.error("Ozow Payment Error:", paymentData);
-        throw new Error(paymentData.message || "Failed to create payment");
+      console.error("Payment error:", paymentData);
+      return res.status(500).json({ error: paymentData.message || "Failed to create payment" });
     }
 
-    // 3. SEND THE URL BACK TO YOUR FRONTEND
-    // Ozow usually returns the URL in a field called "url" or "redirectUrl"
+    // 3. RETURN URL
     return res.status(200).json({ url: paymentData.url });
 
   } catch (error: any) {
-    console.error("Checkout Error:", error.message);
-    // This is what triggers your red "Checkout failed" box
-    return res.status(500).json({ error: error.message });
+    console.error("Server Crash:", error);
+    // This ensures the frontend always gets a JSON response
+    return res.status(500).json({ error: error.message || "Internal server error" });
   }
 }
