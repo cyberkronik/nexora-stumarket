@@ -12,7 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import type { Product } from '@/types';
 
-type PaymentMethod = 'paystack' | 'cod';
+type PaymentMethod = 'ozow' | 'cod'; // Changed from 'paystack' to 'ozow'
 
 const Checkout = () => {
   const [searchParams] = useSearchParams();
@@ -29,7 +29,7 @@ const Checkout = () => {
   const [orderId, setOrderId] = useState('');
   const [orderCode, setOrderCode] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('paystack');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('ozow');
 
   // Fetch the product from Supabase
   useEffect(() => {
@@ -76,7 +76,7 @@ const Checkout = () => {
     return () => { cancelled = true; };
   }, [productId]);
 
-  // When user returns from Paystack with ?paid=1, show the confirmation modal.
+  // When user returns from payment gateway with ?paid=1
   useEffect(() => {
     if (searchParams.get('paid') === '1') {
       const stored = sessionStorage.getItem('pendingOrder');
@@ -126,6 +126,9 @@ const Checkout = () => {
     return null;
   }
 
+  const serviceFee = paymentMethod === 'ozow' ? Math.round(product.price * 0.05) : 0;
+  const total = product.price + serviceFee;
+
   const handleConfirmOrder = async () => {
     if (!agreed) {
       toast({ title: 'Please confirm', description: 'You must agree to proceed with this purchase.', variant: 'destructive' });
@@ -147,47 +150,47 @@ const Checkout = () => {
         return;
       }
 
-      // -------- Paystack path --------
-      const callbackUrl = `${window.location.origin}/checkout?productId=${product.id}&paid=1`;
-      const { data, error } = await supabase.functions.invoke('paystack-init', {
-        body: { productId: product.id, callbackUrl },
+      // -------- Ozow path --------
+      
+      // 1. Call your new backend API route
+      const response = await fetch('/api/ozow/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: total, 
+          reference: `ORD-${Date.now()}`, // Unique reference for this order
+        })
       });
-      if (error) throw error;
-      if (!data?.authorization_url) throw new Error('No authorization URL returned');
 
+      const data = await response.json();
+
+      if (!response.ok || !data.url) {
+        throw new Error(data.error || 'Ozow did not return a payment URL');
+      }
+
+      // 2. Save pending order state (Note: The actual order ID should ideally be created in the webhook or DB before redirect)
       sessionStorage.setItem(
         'pendingOrder',
-        JSON.stringify({ orderId: data.order_id, orderCode: data.order_code }),
+        JSON.stringify({ orderId: 'TEMP', orderCode: 'TEMP' }), 
       );
 
-      window.location.href = data.authorization_url;
+      // 3. Redirect user to Ozow Hosted Checkout
+      window.location.href = data.url;
+
     } catch (err: any) {
       console.error('Checkout error:', err);
-      let reason = '';
-      try {
-        const body = await err?.context?.json?.();
-        if (body?.error) reason = String(body.error);
-      } catch { /* ignore */ }
-      const friendly = /no longer available/i.test(reason)
-        ? 'This item has already been sold.'
-        : /not found/i.test(reason)
-          ? 'This item is no longer listed.'
-          : /unauthorized|authentication/i.test(reason)
-            ? 'Please sign in again to continue.'
-            : /your own/i.test(reason)
-              ? 'You cannot buy your own listing.'
-              : 'Could not start the checkout. Please try again.';
+      
+      // Now we show the actual error message from the API (e.g., "Invalid Client ID")
+      const errorMessage = err.message || 'Could not start the checkout. Please try again.';
+      
       toast({
         title: 'Checkout failed',
-        description: friendly,
+        description: errorMessage,
         variant: 'destructive',
       });
       setIsOrdering(false);
     }
   };
-
-  const serviceFee = paymentMethod === 'paystack' ? Math.round(product.price * 0.05) : 0;
-  const total = product.price + serviceFee;
 
   return (
     <div className="min-h-screen bg-background">
@@ -255,9 +258,9 @@ const Checkout = () => {
               <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => setPaymentMethod('paystack')}
+                  onClick={() => setPaymentMethod('ozow')}
                   className={`w-full flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
-                    paymentMethod === 'paystack'
+                    paymentMethod === 'ozow'
                       ? 'border-primary bg-primary/5 ring-1 ring-primary'
                       : 'border-border hover:border-primary/40'
                   }`}
@@ -265,13 +268,13 @@ const Checkout = () => {
                   <CreditCard className="h-5 w-5 text-primary shrink-0 mt-0.5" />
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
-                      <p className="font-heading font-semibold text-sm">Pay with Card</p>
+                      <p className="font-heading font-semibold text-sm">Pay with Ozow</p>
                       <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
                         Escrow protected
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Secure escrow — funds held until you confirm delivery. 5% service fee applies.
+                      Secure instant EFT — funds held until you confirm delivery. 5% service fee applies.
                     </p>
                   </div>
                 </button>
@@ -327,7 +330,7 @@ const Checkout = () => {
                   <span className="text-muted-foreground">Item price</span>
                   <span>R{product.price.toLocaleString()}</span>
                 </div>
-                {paymentMethod === 'paystack' && (
+                {paymentMethod === 'ozow' && (
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Service fee (5%)</span>
                     <span>R{serviceFee.toLocaleString()}</span>
@@ -346,7 +349,7 @@ const Checkout = () => {
                 </div>
               </div>
 
-              {paymentMethod === 'paystack' ? (
+              {paymentMethod === 'ozow' ? (
                 <div className="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
                   <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
                   <span className="text-[11px] font-medium text-primary">
@@ -390,7 +393,7 @@ const Checkout = () => {
                 className="w-full gradient-accent rounded-xl py-3 font-heading font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50 gap-2"
                 size="lg"
               >
-                {paymentMethod === 'paystack' ? (
+                {paymentMethod === 'ozow' ? (
                   <>
                     <CreditCard className="h-4 w-4" />
                     {isOrdering ? 'Processing...' : 'Confirm & Pay'}
