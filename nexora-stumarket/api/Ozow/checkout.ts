@@ -1,12 +1,16 @@
-// src/pages/api/ozow/checkout.ts
-import type { NextApiRequest, NextApiResponse } from "next";
+// api/ozow/checkout.ts
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+export default async function handler(request: Request) {
+  if (request.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), { 
+      status: 405,
+      headers: { "Content-Type": "application/json" }
+    });
   }
 
   try {
+    const body = await request.json();
+    
     // 1. GET TOKEN
     const tokenResponse = await fetch("https://one.ozow.com/v1/token", {
       method: "POST",
@@ -21,8 +25,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!tokenResponse.ok) {
       const errText = await tokenResponse.text();
-      console.error("Token error:", errText);
-      return res.status(500).json({ error: `Ozow Auth failed: ${errText}` });
+      return new Response(JSON.stringify({ error: `Ozow Auth failed: ${errText}` }), { 
+        status: 500, headers: { "Content-Type": "application/json" } 
+      });
     }
 
     const { access_token } = await tokenResponse.json();
@@ -36,8 +41,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       },
       body: JSON.stringify({
         siteCode: process.env.OZOW_SITE_CODE,
-        amount: { currency: "ZAR", value: req.body.amount },
-        merchantReference: req.body.reference,
+        amount: { currency: "ZAR", value: body.amount },
+        merchantReference: body.reference,
         beneficiaryReference: "NexoraMarket",
         returnUrl: "https://nexora-studentsmarket.vercel.app/order-confirmation",
       }),
@@ -46,16 +51,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const paymentData = await paymentResponse.json();
 
     if (!paymentResponse.ok) {
-      console.error("Payment error:", paymentData);
-      return res.status(500).json({ error: paymentData.message || "Failed to create payment" });
+      return new Response(JSON.stringify({ error: paymentData.message || "Failed to create payment" }), { 
+        status: 500, headers: { "Content-Type": "application/json" } 
+      });
     }
 
     // 3. RETURN URL
-    return res.status(200).json({ url: paymentData.url });
+    return new Response(JSON.stringify({ url: paymentData.url }), { 
+      status: 200, headers: { "Content-Type": "application/json" } 
+    });
 
   } catch (error: any) {
-    console.error("Server Crash:", error);
-    // This ensures the frontend always gets a JSON response
-    return res.status(500).json({ error: error.message || "Internal server error" });
+    return new Response(JSON.stringify({ error: error.message || "Internal server error" }), { 
+      status: 500, headers: { "Content-Type": "application/json" } 
+    });
   }
 }
