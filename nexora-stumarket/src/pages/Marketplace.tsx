@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, SlidersHorizontal, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import Navbar from '@/components/layout/Navbar';
@@ -11,7 +11,12 @@ import { Input } from '@/components/ui/input';
 import { categories } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
 import { rowToProduct } from '@/lib/productAdapter';
-import { fuzzyMatch } from '@/lib/fuzzySearch';
+import {
+  cursorFromProduct,
+  MARKETPLACE_PAGE_SIZE,
+  sanitizeMarketplaceSearch,
+  type MarketplaceCursor,
+} from '@/lib/marketplaceQuery';
 import { useWishlist } from '@/hooks/useWishlist';
 import { useBehaviorNotifications } from '@/hooks/useBehaviorNotifications';
 import type { Product, ProductCategory } from '@/types';
@@ -47,7 +52,13 @@ const Marketplace = () => {
   const [showFilters, setShowFilters] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
+  const [allProductsCount, setAllProductsCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<Array<MarketplaceCursor | null>>([]);
   const [loading, setLoading] = useState(true);
+  const cursor = page > 0 ? cursors[page - 1] ?? null : null;
   const { isSaved, toggle } = useWishlist();
   useBehaviorNotifications({
     page: 'marketplace',
@@ -75,48 +86,105 @@ const Marketplace = () => {
   }, [searchParams]);
 
   useEffect(() => {
+    setPage(0);
+    setCursors([]);
+  }, [debouncedSearch, activeCategory, activeConditions, priceMin, priceMax, sortBy]);
+
+  useEffect(() => {
     let cancelled = false;
 
     const fetchProducts = async () => {
       setLoading(true);
 
-      const { data: productsData, error: productsErr } = await supabase
+      const safeSearch = sanitizeMarketplaceSearch(debouncedSearch);
+      let countQuery = supabase
         .from('products')
-        .select('*')
-        .eq('is_sold', false)
-        .order('created_at', { ascending: false });
+        .select('id', { count: 'exact', head: true })
+        .eq('is_sold', false);
+
+      if (activeCategory !== 'all') countQuery = countQuery.eq('category', activeCategory);
+      if (activeConditions.length > 0) countQuery = countQuery.in('condition', activeConditions);
+
+      const min = priceMin ? Number(priceMin) : null;
+      const max = priceMax ? Number(priceMax) : null;
+      const minPrice = min !== null && Number.isFinite(min) ? min : null;
+      const maxPrice = max !== null && Number.isFinite(max) ? max : null;
+      if (minPrice !== null) countQuery = countQuery.gte('price', minPrice);
+      if (maxPrice !== null) countQuery = countQuery.lte('price', maxPrice);
+      if (safeSearch) countQuery = countQuery.or(`title.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`);
+
+      const [productsResult, countResult] = await Promise.all([
+        supabase.rpc('search_marketplace_products', {
+          _search: safeSearch || null,
+          _category: activeCategory === 'all' ? null : activeCategory,
+          _conditions: activeConditions.length > 0 ? activeConditions : null,
+          _min_price: minPrice,
+          _max_price: maxPrice,
+          _sort: sortBy,
+          _cursor_created_at: cursor?.createdAt ?? null,
+          _cursor_price: cursor?.price ?? null,
+          _cursor_id: cursor?.id ?? null,
+          _page_size: MARKETPLACE_PAGE_SIZE,
+        }),
+        countQuery,
+      ]);
 
       if (cancelled) return;
 
-      if (productsErr) {
-        console.error('Failed to load products:', productsErr);
+      if (productsResult.error) {
+        console.error('Failed to load products:', productsResult.error);
         setProducts([]);
+        setTotalCount(0);
         setLoading(false);
         return;
       }
+      if (countResult.error) throw countResult.error;
 
-      const sellerIds = [...new Set((productsData ?? []).map((p: any) => p.seller_id))];
-      const profileMap = new Map<string, any>();
+      const productsData = productsResult.data ?? [];
+      const sellerIds = [...new Set(productsData.map(product => product.seller_id))];
+      const profileMap = new Map<string, {
+        id: string;
+        full_name: string;
+        email: string;
+        university: string;
+        role: string;
+        rating_avg: number;
+        review_count: number;
+      }>();
 
       if (sellerIds.length > 0) {
-        const { data: profilesData } = await supabase
+        const { data: profilesData, error: profilesError } = await supabase
           .from('profiles')
-          .select('id, full_name, email, university, role,rating_avg, review_count')
+          .select('id, full_name, email, university, role, rating_avg, review_count')
           .in('id', sellerIds);
-        (profilesData ?? []).forEach((p: any) => profileMap.set(p.id, p));
+        if (profilesError) {
+          console.error('Failed to load seller profiles:', profilesError);
+        }
+        (profilesData ?? []).forEach(profile => profileMap.set(profile.id, profile));
       }
 
       if (cancelled) return;
 
-      setProducts(
-        (productsData ?? []).map((row: any) =>
-          rowToProduct(row, profileMap.get(row.seller_id) ?? null)
-        )
-      );
+      setProducts(productsData.map(row => rowToProduct(row, profileMap.get(row.seller_id) ?? null)));
+      setTotalCount(countResult.count ?? 0);
+      if (productsData.length > 0) {
+        const nextCursor = cursorFromProduct(productsData[productsData.length - 1]);
+        setCursors(current => {
+          const next = current.slice(0, page);
+          next[page] = nextCursor;
+          return next;
+        });
+      }
       setLoading(false);
     };
 
-    fetchProducts();
+    fetchProducts().catch(error => {
+      if (cancelled) return;
+      console.error('Failed to load marketplace listings:', error);
+      setProducts([]);
+      setTotalCount(0);
+      setLoading(false);
+    });
 
     const channel = supabase
       .channel('marketplace-products')
@@ -125,6 +193,65 @@ const Marketplace = () => {
         { event: '*', schema: 'public', table: 'products' },
         () => { fetchProducts(); }
       )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+    };
+  }, [
+    activeCategory,
+    activeConditions,
+    cursor?.createdAt,
+    cursor?.id,
+    cursor?.price,
+    debouncedSearch,
+    page,
+    priceMax,
+    priceMin,
+    sortBy,
+  ]);
+
+  const pageCount = Math.ceil(totalCount / MARKETPLACE_PAGE_SIZE);
+  useEffect(() => {
+    if (page > 0 && page >= pageCount) setPage(Math.max(0, pageCount - 1));
+  }, [page, pageCount]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshCounts = async () => {
+      const [counts, allCount] = await Promise.all([
+        Promise.all(categories.map(async category => {
+          const { count, error } = await supabase
+            .from('products')
+            .select('id', { count: 'exact', head: true })
+            .eq('is_sold', false)
+            .eq('category', category.id);
+          if (error) throw error;
+          return [category.id, count ?? 0] as const;
+        })),
+        supabase
+          .from('products')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_sold', false),
+      ]);
+
+      if (cancelled) return;
+      if (allCount.error) throw allCount.error;
+      setCategoryCounts(Object.fromEntries(counts));
+      setAllProductsCount(allCount.count ?? 0);
+    };
+
+    refreshCounts().catch(error => {
+      if (cancelled) return;
+      console.error('Failed to load marketplace category counts:', error);
+    });
+
+    const channel = supabase
+      .channel('marketplace-counts')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+        refreshCounts().catch(error => console.error('Failed to refresh marketplace counts:', error));
+      })
       .subscribe();
 
     return () => {
@@ -141,18 +268,6 @@ const Marketplace = () => {
       setSearchParams({ cat });
     }
   };
-
-  // -----------------------------------------------------------------
-  // NEW: category counts from real data
-  // -----------------------------------------------------------------
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const p of products) {
-      if (p.isSold) continue;
-      counts[p.category] = (counts[p.category] ?? 0) + 1;
-    }
-    return counts;
-  }, [products]);
 
   const toggleCondition = (id: string) => {
     setActiveConditions(prev =>
@@ -175,32 +290,7 @@ const Marketplace = () => {
     sortBy !== 'newest' ||
     searchInput !== '';
 
-  const filtered = useMemo(() => {
-    const min = priceMin ? Number(priceMin) : null;
-    const max = priceMax ? Number(priceMax) : null;
-
-    const result = products.filter(p => {
-      const searchHaystack = `${p.title} ${p.description}`;
-      if (debouncedSearch && !fuzzyMatch(searchHaystack, debouncedSearch)) return false;
-
-      if (activeCategory !== 'all' && p.category !== activeCategory) return false;
-
-      if (activeConditions.length > 0 && !activeConditions.includes(p.condition)) return false;
-
-      if (min !== null && p.price < min) return false;
-      if (max !== null && p.price > max) return false;
-
-      if (p.isSold) return false;
-
-      return true;
-    });
-
-    if (sortBy === 'price-asc') result.sort((a, b) => a.price - b.price);
-    else if (sortBy === 'price-desc') result.sort((a, b) => b.price - a.price);
-    else result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    return result;
-  }, [products, debouncedSearch, activeCategory, activeConditions, priceMin, priceMax, sortBy]);
+  const filtered = products;
 
   return (
     <div className="min-h-screen bg-background">
@@ -254,7 +344,7 @@ const Marketplace = () => {
               active={activeCategory}
               onChange={handleCategoryChange}
               counts={categoryCounts}
-              totalCount={products.filter(p => !p.isSold).length}
+              totalCount={allProductsCount}
             />
           </div>
         </div>
@@ -341,7 +431,7 @@ const Marketplace = () => {
 
         {!loading && (
           <p className="text-sm text-muted-foreground mb-4">
-            {filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}
+            {totalCount} {totalCount === 1 ? 'listing' : 'listings'}
             {debouncedSearch && ` matching "${debouncedSearch}"`}
           </p>
         )}
@@ -375,6 +465,19 @@ const Marketplace = () => {
               />
             ))}
           </div>
+        )}
+        {!loading && pageCount > 1 && (
+          <nav aria-label="Marketplace pages" className="mt-8 flex items-center justify-center gap-4">
+            <Button variant="outline" disabled={page === 0} onClick={() => setPage(current => current - 1)}>
+              Previous
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {page + 1} of {pageCount}
+            </span>
+            <Button variant="outline" disabled={page + 1 >= pageCount} onClick={() => setPage(current => current + 1)}>
+              Next
+            </Button>
+          </nav>
         )}
       </div>
       <Footer />

@@ -55,7 +55,34 @@ const CreateListing = () => {
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(isEdit);
+  const [checkingSellerVerification, setCheckingSellerVerification] = useState(true);
   const [priceSuggestion, setPriceSuggestion] = useState<PriceSuggestion | null>(null);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const checkSellerVerification = async () => {
+      try {
+        const { data, error } = await supabase.rpc('get_own_verification_status');
+        if (cancelled) return;
+        if (error) throw error;
+        if (data !== 'approved') {
+          navigate('/verify-seller', { replace: true });
+          return;
+        }
+        setCheckingSellerVerification(false);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Could not check seller verification:', error);
+        toast({ title: 'Could not verify seller status', description: 'Please try again.', variant: 'destructive' });
+        navigate('/verify-seller', { replace: true });
+      }
+    };
+
+    checkSellerVerification();
+    return () => { cancelled = true; };
+  }, [userId, navigate, toast]);
 
   // ----------------------------------------------------------------
   // Load existing listing when ?edit=<id>
@@ -242,18 +269,18 @@ const CreateListing = () => {
         toast({ title: 'Listed!', description: 'Your item is now live on the marketplace.' });
         navigate(`/product/${productId}`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Save listing error:', err);
       toast({
         title: isEdit ? 'Could not update item' : 'Could not list item',
-        description: err?.message ?? 'Please try again.',
+        description: err instanceof Error ? err.message : 'Please try again.',
         variant: 'destructive',
       });
       setSubmitting(false);
     }
   };
 
-  if (loadingEdit) {
+  if (loadingEdit || checkingSellerVerification) {
     return (
       <div className="min-h-screen bg-background">
         <Navbar />

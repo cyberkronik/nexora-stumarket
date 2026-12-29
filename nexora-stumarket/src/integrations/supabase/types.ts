@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_security: {
+        Row: {
+          require_mfa: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          require_mfa?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          require_mfa?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string
@@ -109,34 +127,49 @@ export type Database = {
       }
       products: {
         Row: {
+          category: string
           created_at: string
           currency: string
+          description: string
           id: string
           is_sold: boolean
+          condition: string
+          images: string[]
           price: number
           seller_id: string
           seller_name: string
           title: string
+          updated_at: string
         }
         Insert: {
+          category?: string
           created_at?: string
           currency?: string
+          description?: string
           id: string
           is_sold?: boolean
+          condition?: string
+          images?: string[]
           price: number
           seller_id: string
           seller_name: string
           title: string
+          updated_at?: string
         }
         Update: {
+          category?: string
           created_at?: string
           currency?: string
+          description?: string
           id?: string
           is_sold?: boolean
+          condition?: string
+          images?: string[]
           price?: number
           seller_id?: string
           seller_name?: string
           title?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -147,8 +180,10 @@ export type Database = {
           email: string
           full_name: string
           id: string
+          rating_avg: number
           role: string
           university: string
+          review_count: number
         }
         Insert: {
           business_name?: string
@@ -156,8 +191,10 @@ export type Database = {
           email?: string
           full_name?: string
           id: string
+          rating_avg?: number
           role?: string
           university?: string
+          review_count?: number
         }
         Update: {
           business_name?: string
@@ -165,8 +202,10 @@ export type Database = {
           email?: string
           full_name?: string
           id?: string
+          rating_avg?: number
           role?: string
           university?: string
+          review_count?: number
         }
         Relationships: []
       }
@@ -402,6 +441,39 @@ export type Database = {
       }
     }
     Functions: {
+      set_mfa_enforced: {
+        Args: { _required: boolean }
+        Returns: undefined
+      }
+      search_marketplace_products: {
+        Args: {
+          _category?: string | null
+          _conditions?: string[] | null
+          _cursor_created_at?: string | null
+          _cursor_id?: string | null
+          _cursor_price?: number | null
+          _max_price?: number | null
+          _min_price?: number | null
+          _page_size?: number
+          _search?: string | null
+          _sort?: string
+        }
+        Returns: {
+          category: string
+          condition: string
+          created_at: string
+          currency: string
+          description: string
+          id: string
+          images: string[]
+          is_sold: boolean
+          price: number
+          seller_id: string
+          seller_name: string
+          title: string
+          updated_at: string
+        }[]
+      }
       admin_list_orders: {
         Args: never
         Returns: {
