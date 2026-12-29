@@ -1,11 +1,19 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, HelpCircle, Loader2 } from 'lucide-react';
+import { Mail, Lock, ArrowRight, HelpCircle, Loader2, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import nexoraLogo from '@/assets/nexora-logo.png';
 import SEO from '@/components/seo/SEO';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { createTotpChallenge, verifyTotpChallenge } from '@/lib/mfa';
+import { requiresSecondFactor } from '@/lib/mfaAssurance';
+
+interface LoginLocationState {
+  intent?: string;
+  from?: string;
+  requireMfa?: boolean;
+}
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -15,9 +23,53 @@ const Login = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<{ factorId: string; challengeId: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaVerifying, setMfaVerifying] = useState(false);
+  const [mfaError, setMfaError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
+
+  const navigateAfterLogin = useCallback(() => {
+    const loginState = location.state as LoginLocationState | null;
+    const destination = loginState?.from
+      ?? (loginState?.intent === 'verify-seller' ? '/verify-seller' : '/marketplace');
+    navigate(destination, { replace: true, state: null });
+  }, [location.state, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    const resumeMfa = async () => {
+      setLoading(true);
+      setMfaError('');
+      try {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!session) return;
+
+        const { data: assurance, error: assuranceError } =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (assuranceError) throw assuranceError;
+
+        if (!requiresSecondFactor(assurance.currentLevel, assurance.nextLevel)) {
+          navigateAfterLogin();
+          return;
+        }
+
+        const challenge = await createTotpChallenge();
+        if (active) setMfaChallenge(challenge);
+      } catch (err) {
+        console.error('MFA challenge error:', err);
+        if (active) setMfaError('Could not start authenticator verification. Please sign in again.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    resumeMfa();
+    return () => { active = false; };
+  }, [location.key, navigateAfterLogin]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,16 +77,41 @@ const Login = () => {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
+
+      const { data: assurance, error: assuranceError } =
+        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw assuranceError;
+      if (requiresSecondFactor(assurance.currentLevel, assurance.nextLevel)) {
+        setMfaChallenge(await createTotpChallenge());
+        setMfaCode('');
+        setMfaError('');
+        return;
+      }
+
       toast({ title: 'Welcome back!' });
-      const loginState = location.state as { intent?: string; from?: string } | null;
-      const destination = loginState?.from
-        ?? (loginState?.intent === 'verify-seller' ? '/verify-seller' : '/marketplace');
-      navigate(destination, { replace: true });
-    } catch (err: any) {
+      navigateAfterLogin();
+    } catch (err: unknown) {
       console.error('Login error:', err);
       toast({ title: 'Sign in failed', description: 'Invalid email or password. Please try again.', variant: 'destructive' });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    setMfaVerifying(true);
+    setMfaError('');
+    try {
+      await verifyTotpChallenge(mfaChallenge, mfaCode.trim());
+      toast({ title: 'Welcome back!' });
+      navigateAfterLogin();
+    } catch (err) {
+      console.error('MFA verification error:', err);
+      setMfaError('That code was not accepted. Check your authenticator and try again.');
+    } finally {
+      setMfaVerifying(false);
     }
   };
 
@@ -47,7 +124,7 @@ const Login = () => {
       });
       if (error) throw error;
       setForgotSent(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Password reset error:', err);
       toast({ title: 'Error', description: 'Something went wrong. Please try again.', variant: 'destructive' });
     } finally {
@@ -113,6 +190,49 @@ const Login = () => {
             <span className="font-heading text-xl font-extrabold text-gradient">Nexora</span>
           </Link>
 
+          {mfaChallenge ? (
+            <motion.div key="mfa" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}>
+              <div className="mb-6 flex items-center justify-center">
+                <div className="h-16 w-16 rounded-2xl gradient-primary flex items-center justify-center shadow-glow-primary">
+                  <ShieldCheck className="h-8 w-8 text-primary-foreground" />
+                </div>
+              </div>
+              <h1 className="font-heading text-2xl font-extrabold mb-1 text-center">Verify it’s you</h1>
+              <p className="text-muted-foreground text-sm mb-6 text-center">
+                Enter the 6-digit code from your authenticator app.
+              </p>
+              <form onSubmit={handleMfaSubmit} className="flex flex-col gap-4">
+                <label htmlFor="mfa-code" className="text-sm font-semibold">Authenticator code</label>
+                <input
+                  id="mfa-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={mfaCode}
+                  onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full rounded-2xl border border-input bg-card px-4 py-3.5 text-center text-lg tracking-[0.4em] outline-none focus:ring-2 focus:ring-ring"
+                  required
+                />
+                {mfaError && <p role="alert" className="text-sm text-destructive">{mfaError}</p>}
+                <button
+                  type="submit"
+                  disabled={mfaVerifying || mfaCode.length !== 6}
+                  className="gradient-primary flex items-center justify-center gap-2 rounded-2xl py-4 font-heading font-bold text-primary-foreground disabled:opacity-50"
+                >
+                  {mfaVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Verify and Sign In'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMfaChallenge(null); setMfaCode(''); setMfaError(''); }}
+                  className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            </motion.div>
+          ) : (
           <AnimatePresence mode="wait">
             {!showForgot ? (
               <motion.div key="login" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}>
@@ -159,6 +279,7 @@ const Login = () => {
                       />
                     </div>
                   </div>
+                  {mfaError && <p role="alert" className="text-sm text-destructive">{mfaError}</p>}
                   <button
                     type="submit"
                     disabled={loading}
@@ -240,6 +361,7 @@ const Login = () => {
               </motion.div>
             )}
           </AnimatePresence>
+          )}
         </motion.div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -21,10 +21,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { useTheme } from 'next-themes';
+import type { LucideIcon } from 'lucide-react';
 
 // ─── Collapsible Section ───
 const Section = ({ icon: Icon, title, children, defaultOpen = false }: {
-  icon: any; title: string; children: React.ReactNode; defaultOpen?: boolean;
+  icon: LucideIcon; title: string; children: React.ReactNode; defaultOpen?: boolean;
 }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
@@ -62,7 +63,7 @@ const Section = ({ icon: Icon, title, children, defaultOpen = false }: {
 
 // ─── Toggle Row ───
 const ToggleRow = ({ icon: Icon, label, description, checked, onCheckedChange }: {
-  icon?: any; label: string; description?: string; checked: boolean; onCheckedChange: (v: boolean) => void;
+  icon?: LucideIcon; label: string; description?: string; checked: boolean; onCheckedChange: (v: boolean) => void;
 }) => (
   <div className="flex items-center justify-between gap-3 py-2">
     <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -100,6 +101,7 @@ const Settings = () => {
   const { settings, loading: settingsLoading, updateSetting, updateMultiple } = useSettings();
   const { theme, setTheme } = useTheme();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const userId = user?.id;
 
   // Profile state from profiles table
   const [fullName, setFullName] = useState('');
@@ -119,6 +121,32 @@ const Settings = () => {
   // Avatar upload
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarDisplayUrl, setAvatarDisplayUrl] = useState<string | null>(null);
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [totpFactorId, setTotpFactorId] = useState<string | null>(null);
+  const [totpEnrollment, setTotpEnrollment] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
+  const [totpAction, setTotpAction] = useState<'enable' | 'disable' | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState('');
+
+  const refreshTotpStatus = useCallback(async () => {
+    if (!userId) return false;
+    const [{ data: factors, error: factorsError }, { data: security, error: securityError }] = await Promise.all([
+      supabase.auth.mfa.listFactors(),
+      supabase.from('account_security').select('require_mfa').eq('user_id', userId).maybeSingle(),
+    ]);
+    if (factorsError) throw factorsError;
+    if (securityError) throw securityError;
+    const factor = factors.totp.find(item => item.status === 'verified');
+    const required = Boolean(factor);
+    if ((security?.require_mfa ?? false) !== required) {
+      const { error: enforcementError } = await supabase.rpc('set_mfa_enforced', { _required: required });
+      if (enforcementError) throw enforcementError;
+    }
+    setTotpEnabled(Boolean(factor));
+    setTotpFactorId(factor?.id ?? null);
+    return required;
+  }, [userId]);
 
   // Generate a short-lived signed URL for avatar display
   useEffect(() => {
@@ -139,6 +167,14 @@ const Settings = () => {
   }, [user, authLoading, navigate]);
 
   useEffect(() => {
+    if (!userId) return;
+    refreshTotpStatus().catch(error => {
+      console.error('Could not load authenticator status:', error);
+      toast({ title: 'Security settings unavailable', description: 'Could not check authenticator status.', variant: 'destructive' });
+    });
+  }, [userId, refreshTotpStatus]);
+
+  useEffect(() => {
     if (profile) {
       setFullName(profile.full_name);
       setBusinessName(profile.business_name || '');
@@ -152,7 +188,7 @@ const Settings = () => {
     if (!settingsLoading && settings.theme_preference) {
       setTheme(settings.theme_preference);
     }
-  }, [settingsLoading, settings.theme_preference]);
+  }, [settingsLoading, settings.theme_preference, setTheme]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
@@ -218,6 +254,95 @@ const Settings = () => {
       toast({ title: '🔒 Password changed!' });
       setNewPassword('');
       setConfirmPassword('');
+    }
+  };
+
+  const handleStartTotpSetup = async () => {
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const { data, error } = await supabase.auth.mfa.enroll({
+        factorType: 'totp',
+        friendlyName: 'Nexora Market',
+      });
+      if (error) throw error;
+      setTotpEnrollment({
+        factorId: data.id,
+        qrCode: data.totp.qr_code,
+        secret: data.totp.secret,
+      });
+      setTotpCode('');
+      setTotpAction('enable');
+    } catch (error) {
+      console.error('Could not enroll authenticator:', error);
+      setTotpError('Could not start authenticator setup. Please try again.');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleVerifyTotpSetup = async () => {
+    if (!totpEnrollment) return;
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
+        factorId: totpEnrollment.factorId,
+      });
+      if (challengeError) throw challengeError;
+
+      const { error: verifyError } = await supabase.auth.mfa.verify({
+        factorId: totpEnrollment.factorId,
+        challengeId: challenge.id,
+        code: totpCode.trim(),
+      });
+      if (verifyError) throw verifyError;
+
+      setTotpEnrollment(null);
+      setTotpAction(null);
+      setTotpCode('');
+      await refreshTotpStatus();
+      toast({ title: 'Two-factor authentication enabled' });
+    } catch (error) {
+      console.error('Could not verify authenticator:', error);
+      setTotpError('That code was not accepted. Check your authenticator and try again.');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleDisableTotp = async () => {
+    if (!totpFactorId) return;
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
+        factorId: totpFactorId,
+      });
+      if (challengeError) throw challengeError;
+
+      const { error: verifyError } = await supabase.auth.mfa.verify({
+        factorId: totpFactorId,
+        challengeId: challenge.id,
+        code: totpCode.trim(),
+      });
+      if (verifyError) throw verifyError;
+
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: totpFactorId });
+      if (unenrollError) throw unenrollError;
+
+      setTotpAction(null);
+      setTotpCode('');
+      const stillEnabled = await refreshTotpStatus();
+      toast({
+        title: stillEnabled ? 'Authenticator removed' : 'Two-factor authentication disabled',
+        description: stillEnabled ? 'Another verified authenticator remains enabled.' : undefined,
+      });
+    } catch (error) {
+      console.error('Could not disable authenticator:', error);
+      setTotpError('That code was not accepted or the authenticator could not be removed.');
+    } finally {
+      setTotpBusy(false);
     }
   };
 
@@ -399,10 +524,80 @@ const Settings = () => {
                 </Button>
               </div>
               <Separator className="my-3" />
-              <ToggleRow icon={Shield} label="Two-Factor Authentication" description="Add extra security to your account" checked={settings.two_factor_enabled} onCheckedChange={v => {
-                updateSetting('two_factor_enabled', v);
-                toast({ title: v ? '🔐 2FA Enabled' : '2FA Disabled', description: v ? 'Your account is more secure now.' : 'Two-factor authentication turned off.' });
-              }} />
+              <div className="space-y-3 rounded-xl border border-border p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">Authenticator app</p>
+                    <p className="text-xs text-muted-foreground">
+                      {totpEnabled ? 'Two-factor sign-in is enabled.' : 'Require a time-based code when signing in.'}
+                    </p>
+                  </div>
+                  <Badge variant={totpEnabled ? 'default' : 'secondary'}>{totpEnabled ? 'Enabled' : 'Off'}</Badge>
+                </div>
+                {!totpAction && (
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    disabled={totpBusy}
+                    onClick={totpEnabled
+                      ? () => { setTotpAction('disable'); setTotpCode(''); setTotpError(''); }
+                      : handleStartTotpSetup}
+                  >
+                    {totpBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Shield className="h-4 w-4 mr-2" />}
+                    {totpEnabled ? 'Turn off 2FA' : 'Set up authenticator app'}
+                  </Button>
+                )}
+                {totpEnrollment && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-muted-foreground">Scan this QR code with your authenticator app, then enter its current 6-digit code.</p>
+                    <img src={totpEnrollment.qrCode} alt="Authenticator setup QR code" className="mx-auto h-40 w-40 rounded-lg bg-white p-2" />
+                    <p className="text-xs text-muted-foreground">Can’t scan it? Enter this setup key manually:</p>
+                    <code className="block break-all rounded bg-muted p-2 text-xs">{totpEnrollment.secret}</code>
+                  </div>
+                )}
+                {totpAction && (
+                  <div className="space-y-3">
+                    {totpAction === 'disable' && (
+                      <p className="text-xs text-muted-foreground">Verify your authenticator code before turning off 2FA.</p>
+                    )}
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      aria-label="Authenticator code"
+                      placeholder="6-digit code"
+                      value={totpCode}
+                      onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    />
+                    {totpError && <p role="alert" className="text-xs text-destructive">{totpError}</p>}
+                    <div className="flex gap-2">
+                      <Button
+                        className="flex-1"
+                        disabled={totpBusy || totpCode.length !== 6}
+                        onClick={totpAction === 'enable' ? handleVerifyTotpSetup : handleDisableTotp}
+                      >
+                        {totpBusy && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                        {totpAction === 'enable' ? 'Verify and enable' : 'Verify and turn off'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={totpBusy}
+                        onClick={() => {
+                          setTotpAction(null);
+                          setTotpEnrollment(null);
+                          setTotpCode('');
+                          setTotpError('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {!totpAction && totpError && <p role="alert" className="text-xs text-destructive">{totpError}</p>}
+              </div>
               <Separator className="my-3" />
               <Button variant="outline" className="w-full justify-start gap-2 text-sm">
                 <Clock className="h-4 w-4" /> View Login Activity

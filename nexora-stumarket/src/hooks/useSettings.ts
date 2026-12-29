@@ -16,7 +16,6 @@ export interface UserSettings {
   allow_messages: boolean;
   show_online_status: boolean;
   show_sold_items: boolean;
-  two_factor_enabled: boolean;
   preferred_categories: string[];
   price_alert_min: number;
   price_alert_max: number;
@@ -42,7 +41,6 @@ const defaultSettings: UserSettings = {
   allow_messages: true,
   show_online_status: true,
   show_sold_items: true,
-  two_factor_enabled: false,
   preferred_categories: [],
   price_alert_min: 0,
   price_alert_max: 10000,
@@ -82,7 +80,6 @@ export function useSettings() {
           allow_messages: data.allow_messages,
           show_online_status: data.show_online_status,
           show_sold_items: data.show_sold_items,
-          two_factor_enabled: data.two_factor_enabled,
           preferred_categories: data.preferred_categories || [],
           price_alert_min: data.price_alert_min || 0,
           price_alert_max: data.price_alert_max || 10000,
@@ -106,9 +103,10 @@ export function useSettings() {
   const updateSetting = useCallback(async <K extends keyof UserSettings>(key: K, value: UserSettings[K]) => {
     if (!user) return;
     setSettings(prev => ({ ...prev, [key]: value }));
+    const update: Partial<UserSettings> = { [key]: value };
     const { error } = await supabase
       .from('user_settings')
-      .update({ [key]: value } as any)
+      .update(update)
       .eq('user_id', user.id);
     if (error) {
       toast({ title: 'Error', description: 'Failed to save setting.', variant: 'destructive' });
@@ -120,7 +118,7 @@ export function useSettings() {
     setSettings(prev => ({ ...prev, ...updates }));
     const { error } = await supabase
       .from('user_settings')
-      .update(updates as any)
+      .update(updates)
       .eq('user_id', user.id);
     if (error) {
       toast({ title: 'Error', description: 'Failed to save settings.', variant: 'destructive' });

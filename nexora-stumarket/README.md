@@ -173,6 +173,8 @@ This project was built by FallNex Industries
 
 Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
 
+For deployment, enable TOTP multi-factor authentication in the Supabase Auth settings and apply all migrations in `supabase/migrations`. Authenticator enrollment is enforced at sign-in, protected routes, and database policies.
+
 ```sh
 git clone <this-repository-url>
 cd <repository-name>
